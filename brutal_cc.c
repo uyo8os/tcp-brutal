@@ -37,7 +37,7 @@ void brutal_update_rate(struct sock *sk)
     u64 rate, bdp, cwnd;
     u32 cwnd_gain;
 
-    // Reuse four buckets. Unsigned age also handles epoch wrap.
+    // Reuse three buckets. Unsigned age also handles epoch wrap.
     for (int i = 0; i < PKT_INFO_SLOTS; i++)
     {
         const struct brutal_pkt_info *slot = &brutal->slots[i];
@@ -74,6 +74,19 @@ void brutal_update_rate(struct sock *sk)
     else
         brutal->pressure = 0;
 
+    // Back off new data before out-of-order payload fills the receive
+    // window. Do not use the SACK count as bytes in flight or penalize a
+    // receiver that has not negotiated SACK.
+    brutal->backlog = 0;
+    if (tp->sacked_out && tp->snd_wnd >= 64 * tp->mss_cache && !brutal->pressure)
+    {
+        u64 held = (u64)tp->sacked_out * tp->mss_cache;
+        u64 occupied = div_u64(held * 100, tp->snd_wnd);
+
+        if (occupied > 40)
+            brutal->backlog = min_t(u64, 40, occupied - 40);
+    }
+
     // Under light loss, reclaim at most two percentage points of headroom.
     brutal->ack_rate = ACK_SCALE - min(loss, ACK_SCALE - MIN_ACK_RATE);
     rate = brutal_effective_rate(brutal);
@@ -100,6 +113,10 @@ void brutal_update_rate(struct sock *sk)
     // still use the original group budget, including retransmitted bytes.
     if (brutal->group && !brutal->pressure)
         rate += rate / 2;
+    // Leave the shared clock and cwnd alone. A pending retransmission
+    // should never wait behind the per-socket SACK backlog adjustment.
+    if (brutal->backlog && tp->lost_out <= tp->retrans_out)
+        rate = div_u64(rate * (100 - brutal->backlog), 100);
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
 }
 
@@ -169,19 +186,25 @@ static void brutal_group_reserve(struct sock *sk)
         brutal->resv_bytes = 0;
     }
 
+    // A full advertised window blocks new bytes, not data already sent.
+    // Reserve one MSS for recovery, then settle against actual bytes. Avoid
+    // holding up recovery behind another RTT of unrelated reservations.
+    if (tp->lost_out > tp->retrans_out && tcp_packets_in_flight(tp) < tp->snd_cwnd)
+    {
+        burst = tp->mss_cache;
+        goto reserve;
+    }
+
     // Reserve the next burst, if this call can actually send one
     unsent = tp->write_seq - tp->snd_nxt;
     if (!unsent)
-    {
-        if (tp->lost_out <= tp->retrans_out)
-            return;
-        unsent = tp->mss_cache; // retransmission pending
-    }
+        return;
     if (tcp_packets_in_flight(tp) >= tp->snd_cwnd || !after(tcp_wnd_end(tp), tp->snd_nxt))
         return;
 
     burst = brutal_burst_estimate(sk, rate, unsent);
 
+reserve:
     spin_lock_bh(&g->lock);
     start = max(g->next_ns, now - GROUP_MAX_LAG_NS);
     g->next_ns = start + div64_u64((u64)burst * NSEC_PER_SEC, rate);
@@ -248,6 +271,15 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     struct brutal *brutal = inet_csk_ca(sk);
 
     u32 epoch, slot;
+
+    // Cumulative progress can occur even on an invalid delivery-rate
+    // sample. One leading hole is eligible at most once before it advances.
+    if (tp->snd_una != brutal->last_una || !brutal->progress_us)
+    {
+        brutal->last_una = tp->snd_una;
+        brutal->progress_us = (u32)tp->tcp_mstamp;
+        brutal->repaired = 0;
+    }
 
     // Ignore invalid rate samples
     if (rs->delivered < 0 || rs->interval_us <= 0)

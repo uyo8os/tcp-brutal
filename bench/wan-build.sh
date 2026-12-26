@@ -7,8 +7,7 @@ mkdir guest base first new
 mkdir -p guest/{bin,lib64,dev,proc,sys,tmp,run}
 git -C "$PLUS" archive 926915970780324448f7d37f502be2fba20e89f3 | tar -x -C base
 git -C "$PLUS" archive 42dfda19756b52a224a0c9f2a5dc001ff62a5a16 | tar -x -C first
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} new/
-sed -i 's/\r$//' new/*
+git -C "$PLUS" archive 8eba291fea7f6a7dca25ac07228cd54970f68f84 | tar -x -C new
 for impl in base first new; do
     (cd "$impl"; make -j4)
     cp "$impl/brutal.ko" "guest/$impl.ko"

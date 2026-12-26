@@ -53,7 +53,7 @@ static void send_repair(struct work_struct *work)
     lock_sock(sk);
     if (sk->sk_state == TCP_ESTABLISHED && inet_csk(sk)->icsk_ca_ops == &tcp_brutal_ops &&
         !time_after(jiffies, r->deadline) && !congested(tp) &&
-        !before(r->seq, tp->snd_una) && before(r->seq, tp->snd_nxt) &&
+        r->seq == tp->snd_una && tp->sacked_out && before(r->seq, tp->snd_nxt) &&
         skb_dst(r->copy) && skb_dst(r->copy) == __sk_dst_get(sk) && READ_ONCE(skb_dst(r->copy)->obsolete) <= 0)
     {
         int status;
@@ -103,11 +103,13 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     len = skb->len - skb_transport_offset(skb) - th->doff * 4;
     ca = inet_csk_ca(sk);
     // A high loss count alone is a poor selector on a high-BDP path.
-    // Only protect the leading missing segment or its immediate neighbour.
-    if (seq - tp->snd_una >= 2 * tp->mss_cache)
+    // Require a full RTT without cumulative progress at this exact hole.
+    if (seq != tp->snd_una || !tp->sacked_out || ca->last_una != seq ||
+        ca->repaired || !ca->progress_us ||
+        (u32)(tp->tcp_mstamp - ca->progress_us) < max_t(u32, 10000, tp->srtt_us >> 3))
         return NF_ACCEPT;
     if (ca->replaying || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt) ||
-        before(seq, tp->snd_una) || tp->lost_out < 2 || congested(tp) ||
+        before(seq, tp->snd_una) || !tp->lost_out || congested(tp) ||
         ca->credit < len * 32 || len > tp->mss_cache)
         return NF_ACCEPT;
 
@@ -124,6 +126,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         kfree(r);
         goto skip;
     }
+    ca->repaired = 1;
     ca->credit -= len * 32;
     r->seq = seq;
     r->sk = sk;

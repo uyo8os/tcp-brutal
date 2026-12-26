@@ -12,7 +12,7 @@
 
 #define BRUTAL_VERSION_MAJOR 2
 #define BRUTAL_VERSION_MINOR 0
-#define BRUTAL_VERSION_PATCH 4
+#define BRUTAL_VERSION_PATCH 5
 #define BRUTAL_VERSION ((BRUTAL_VERSION_MAJOR << 16) | (BRUTAL_VERSION_MINOR << 8) | BRUTAL_VERSION_PATCH)
 
 #define TCP_BRUTAL_PARAMS 23301  // setsockopt/getsockopt: struct brutal_params
@@ -27,7 +27,7 @@
 #define MAX_CWND_GAIN 80
 #define MIN_CWND 4
 
-#define PKT_INFO_SLOTS 4
+#define PKT_INFO_SLOTS 3
 
 struct brutal_pkt_info
 {
@@ -73,6 +73,10 @@ struct brutal
     u8 replaying;
     u8 pressure; // percentage of reduction from configured rate
     u16 burst;   // temporary recovery allowance in segments
+    u32 last_una;
+    u32 progress_us;
+    u8 backlog;
+    u8 repaired;
     struct brutal_pkt_info slots[PKT_INFO_SLOTS];
 };
 
