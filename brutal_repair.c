@@ -46,8 +46,8 @@ static bool congested(const struct tcp_sock *tp)
     return base == ~0U || (tp->srtt_us >> 3) > base + max_t(u32, 4000, base / 10);
 }
 
-// Read RACK evidence only. A later transmission must already have
-// arrived, while the same head retransmission is still outstanding.
+// Rescue a stalled feedback clock only. Once RACK has observed a later
+// transmission, the native loss timer already has evidence to work with.
 // Never retain an skb from the retransmit tree across the unlock.
 static bool still_missing(struct sock *sk, const struct repair *r)
 {
@@ -63,7 +63,9 @@ static bool still_missing(struct sock *sk, const struct repair *r)
     // newer kernel retransmission. Never suppress genuine DSACK feedback.
     return tp->dsack_dups == r->dsack && !tp->rack.dsack_seen && tp->rack.reo_wnd_steps <= 1 &&
            tcp_skb_timestamp_us(head) <= r->sent_us &&
-           tp->rack.mstamp > r->sent_us + 1000 && after(tp->rack.end_seq, r->seq) &&
+           tp->rack.mstamp < r->sent_us && tp->retrans_out &&
+           !inet_csk(sk)->icsk_retransmits &&
+           (tp->snd_nxt - tp->snd_una) >= tp->snd_wnd - tp->snd_wnd / 8 &&
            tp->rcv_nxt == ntohl(tcp_hdr(r->copy)->ack_seq);
 }
 
@@ -91,7 +93,11 @@ static void send_repair(struct work_struct *work)
         ca->replaying = 1;
         status = ip_local_out(sock_net(sk), sk, r->copy);
         if (net_xmit_eval(status) == 0)
+        {
+            ca->repair_sent = 1;
+            ca->repair_dsack = (u16)r->dsack;
             atomic_inc(&copies);
+        }
         ca->replaying = 0;
         r->copy = NULL;
     }
@@ -129,8 +135,14 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     seq = ntohl(th->seq);
     len = skb->len - skb_transport_offset(skb) - th->doff * 4;
     ca = inet_csk_ca(sk);
-    // Arm only for an existing leading hole. Wait for subsequent SACK
-    // evidence rather than blindly racing the kernel's retransmission.
+    // Arm at retransmit time, before the window is exhausted. Prefer
+    // a run of losses or a hole that has already blocked several ACKs.
+    // Once a copy is followed by DSACK, leave this socket to Linux.
+    if (ca->repair_sent && ca->repair_dsack != (u16)tp->dsack_dups)
+        return NF_ACCEPT;
+    if (!tp->snd_wnd || tp->snd_nxt - tp->snd_una < tp->snd_wnd / 2 ||
+        (tp->lost_out < 2 && (u32)(tp->tcp_mstamp - ca->progress_us) < (tp->srtt_us >> 5)))
+        return NF_ACCEPT;
     if (seq != tp->snd_una || !tp->sacked_out || ca->last_una != seq ||
         ca->repaired || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 ||
         !tp->srtt_us || (tp->srtt_us >> 3) > 500000)
@@ -160,7 +172,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     atomic_inc(&candidates);
     r->dsack = tp->dsack_dups;
     r->sent_us = max_t(u64, tp->tcp_mstamp, div_u64(tp->tcp_wstamp_ns, NSEC_PER_USEC));
-    r->wait_us = max_t(u32, 10000, (tp->srtt_us >> 3) + max_t(u32, 3000, tp->srtt_us >> 8));
+    r->wait_us = max_t(u32, 10000, (tp->srtt_us >> 3) + max_t(u32, 4000, tp->srtt_us >> 6));
     r->deadline = jiffies + usecs_to_jiffies(r->wait_us + 15000);
     INIT_WORK(&r->work, send_repair);
     queue_work(repair_wq, &r->work);

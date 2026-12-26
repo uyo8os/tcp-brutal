@@ -80,22 +80,6 @@ void brutal_update_rate(struct sock *sk)
     else
         brutal->pressure = 0;
 
-    // Back off new data before out-of-order payload fills the receive
-    // window. Do not use the SACK count as bytes in flight or penalize a
-    // receiver that has not negotiated SACK.
-    brutal->backlog = 0;
-    if (tp->sacked_out && tp->snd_wnd >= 64 * tp->mss_cache && !brutal->pressure)
-    {
-        u64 held = (u64)tp->sacked_out * tp->mss_cache;
-        u64 occupied = div_u64(held * 100, tp->snd_wnd);
-
-        // Only moderate new data when ACK progress has actually stalled
-        // and the receiver has less than two BDP of space.
-        if (occupied > 40 && (u32)(tp->tcp_mstamp - brutal->progress_us) >= rtt / 2 &&
-            tp->snd_wnd < 2 * mul_u64_u64_div_u64(brutal_effective_rate(brutal), base, USEC_PER_SEC))
-            brutal->backlog = min_t(u64, 40, occupied - 40);
-    }
-
     // Under light loss, reclaim at most two percentage points of headroom.
     brutal->ack_rate = ACK_SCALE - min(loss, ACK_SCALE - MIN_ACK_RATE);
     rate = brutal_effective_rate(brutal);
@@ -122,10 +106,26 @@ void brutal_update_rate(struct sock *sk)
     // still use the original group budget, including retransmitted bytes.
     if (brutal->group && !brutal->pressure)
         rate += rate / 2;
-    // Leave the shared clock and cwnd alone. A pending retransmission
-    // should never wait behind the per-socket SACK backlog adjustment.
-    if (brutal->backlog && tp->lost_out <= tp->retrans_out)
-        rate = div_u64(rate * (100 - brutal->backlog), 100);
+    // Spread the last fraction of a closing window across the expected
+    // feedback interval. Count all outstanding sequence space, including
+    // bytes still in flight. Never throttle a pending kernel retransmit.
+    if (tp->sacked_out && !brutal->pressure && tp->lost_out <= tp->retrans_out &&
+        tp->snd_wnd >= 64 * tp->mss_cache && base >= 40000)
+    {
+        u32 used = tp->snd_nxt - tp->snd_una;
+        u32 age = (u32)(tp->tcp_mstamp - brutal->progress_us);
+
+        if (used >= tp->snd_wnd - tp->snd_wnd / 4 && age >= rtt / 4 &&
+            (u64)tp->sacked_out * tp->mss_cache >= tp->snd_wnd / 4)
+        {
+            u32 space = tp->snd_wnd - min(tp->snd_wnd, used);
+            u32 horizon = max(rtt / 4, rtt - min(rtt, age));
+            u64 drain = div_u64((u64)space * USEC_PER_SEC, horizon);
+
+            // Keep ACK feedback flowing even when the window is nearly full.
+            rate = min(rate, max(rate / 4, drain));
+        }
+    }
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
 }
 

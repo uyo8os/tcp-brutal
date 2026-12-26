@@ -131,6 +131,9 @@ int main(int argc, char **argv)
     if (tx) {
         struct tcp_info a = sample(fd);
         if (!n) return 5;
+        #ifdef TRACK_REORDER
+        printf("reord=%u ", a.tcpi_reord_seen - before.tcpi_reord_seen);
+#endif
         printf("sb=%d sacked=%u holes=%u blocked=%u flight=%u rwnd_us=%llu snd_us=%llu dsack=%u rto=%u ",
                size,sacked,holes,blocked,inflight,
                (unsigned long long)(a.tcpi_rwnd_limited-before.tcpi_rwnd_limited),
