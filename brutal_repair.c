@@ -16,14 +16,16 @@ MODULE_PARM_DESC(redundancy, "Protect selected IPv4 retransmits (experimental, d
 static struct workqueue_struct *repair_wq;
 static atomic_t pending = ATOMIC_INIT(0);
 static atomic_t copies = ATOMIC_INIT(0);
+static atomic_t candidates = ATOMIC_INIT(0);
 
 static int copies_get(char *buf, const struct kernel_param *kp)
 {
-    return scnprintf(buf, PAGE_SIZE, "%d\n", atomic_read(&copies));
+    return scnprintf(buf, PAGE_SIZE, "%d\n", atomic_read((atomic_t *)kp->arg));
 }
 
 static const struct kernel_param_ops stats_ops = {.get = copies_get};
-module_param_cb(copies, &stats_ops, NULL, 0444);
+module_param_cb(copies, &stats_ops, &copies, 0444);
+module_param_cb(candidates, &stats_ops, &candidates, 0444);
 
 struct repair
 {
@@ -31,6 +33,9 @@ struct repair
     struct sock *sk;
     struct sk_buff *copy;
     u32 seq;
+    u32 dsack;
+    u32 wait_us;
+    u64 sent_us;
     unsigned long deadline;
 };
 
@@ -41,6 +46,27 @@ static bool congested(const struct tcp_sock *tp)
     return base == ~0U || (tp->srtt_us >> 3) > base + max_t(u32, 4000, base / 10);
 }
 
+// Read RACK evidence only. A later transmission must already have
+// arrived, while the same head retransmission is still outstanding.
+// Never retain an skb from the retransmit tree across the unlock.
+static bool still_missing(struct sock *sk, const struct repair *r)
+{
+    const struct tcp_sock *tp = tcp_sk(sk);
+    const struct sk_buff *head = tcp_rtx_queue_head(sk);
+    const struct brutal *ca = inet_csk_ca(sk);
+
+    if (!head || !ca->repaired || ca->last_una != r->seq ||
+        TCP_SKB_CB(head)->seq != r->seq || !(TCP_SKB_CB(head)->sacked & TCPCB_SACKED_RETRANS) ||
+        (TCP_SKB_CB(head)->sacked & TCPCB_SACKED_ACKED))
+        return false;
+    // Fail closed on any DSACK, existing reordering adaptation, or a
+    // newer kernel retransmission. Never suppress genuine DSACK feedback.
+    return tp->dsack_dups == r->dsack && !tp->rack.dsack_seen && tp->rack.reo_wnd_steps <= 1 &&
+           tcp_skb_timestamp_us(head) <= r->sent_us &&
+           tp->rack.mstamp > r->sent_us + 1000 && after(tp->rack.end_seq, r->seq) &&
+           tp->rcv_nxt == ntohl(tcp_hdr(r->copy)->ack_seq);
+}
+
 static void send_repair(struct work_struct *work)
 {
     struct repair *r = container_of(work, struct repair, work);
@@ -48,13 +74,14 @@ static void send_repair(struct work_struct *work)
     struct tcp_sock *tp = tcp_sk(sk);
     struct brutal *ca = inet_csk_ca(sk);
 
-    // Space the duplicate out of the original burst. Never sleep in the TCP path.
-    usleep_range(2000, 3000);
+    // Wait outside the socket lock and TCP path. The bounded workqueue
+    // is drained on unload, including sleeping workers.
+    usleep_range(r->wait_us, r->wait_us + 1000);
     lock_sock(sk);
     if (sk->sk_state == TCP_ESTABLISHED && inet_csk(sk)->icsk_ca_ops == &tcp_brutal_ops &&
         !time_after(jiffies, r->deadline) && !congested(tp) &&
         r->seq == tp->snd_una && tp->sacked_out && before(r->seq, tp->snd_nxt) &&
-        skb_dst(r->copy) && skb_dst(r->copy) == __sk_dst_get(sk) && READ_ONCE(skb_dst(r->copy)->obsolete) <= 0)
+        still_missing(sk, r) && skb_dst(r->copy) && skb_dst(r->copy) == __sk_dst_get(sk) && READ_ONCE(skb_dst(r->copy)->obsolete) <= 0)
     {
         int status;
 
@@ -102,11 +129,11 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     seq = ntohl(th->seq);
     len = skb->len - skb_transport_offset(skb) - th->doff * 4;
     ca = inet_csk_ca(sk);
-    // A high loss count alone is a poor selector on a high-BDP path.
-    // Require a full RTT without cumulative progress at this exact hole.
+    // Arm only for an existing leading hole. Wait for subsequent SACK
+    // evidence rather than blindly racing the kernel's retransmission.
     if (seq != tp->snd_una || !tp->sacked_out || ca->last_una != seq ||
-        ca->repaired || !ca->progress_us ||
-        (u32)(tp->tcp_mstamp - ca->progress_us) < max_t(u32, 10000, tp->srtt_us >> 3))
+        ca->repaired || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 ||
+        !tp->srtt_us || (tp->srtt_us >> 3) > 500000)
         return NF_ACCEPT;
     if (ca->replaying || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt) ||
         before(seq, tp->snd_una) || !tp->lost_out || congested(tp) ||
@@ -130,7 +157,11 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     ca->credit -= len * 32;
     r->seq = seq;
     r->sk = sk;
-    r->deadline = jiffies + msecs_to_jiffies(12);
+    atomic_inc(&candidates);
+    r->dsack = tp->dsack_dups;
+    r->sent_us = max_t(u64, tp->tcp_mstamp, div_u64(tp->tcp_wstamp_ns, NSEC_PER_USEC));
+    r->wait_us = max_t(u32, 10000, (tp->srtt_us >> 3) + max_t(u32, 3000, tp->srtt_us >> 8));
+    r->deadline = jiffies + usecs_to_jiffies(r->wait_us + 15000);
     INIT_WORK(&r->work, send_repair);
     queue_work(repair_wq, &r->work);
     return NF_ACCEPT;

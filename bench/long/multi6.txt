@@ -1,0 +1,268 @@
+MEMORY 45330 60443 90660
+TIMING 3 15
+PLAN 1000 1500 multi 1101 1202 1303
+net.ipv4.ip_forward = 1
+RACK 1
+START guard 1000 multi 1101
+FLOW guard 1000 multi 1101 1 rb=131072 pauses=33 stall_us=9943943 bytes=263544216 gap=503611 sb=87040 sacked=13587 holes=262 blocked=118 flight=13846 rwnd_us=8751000 snd_us=0 dsack=1 rto=0 ver=20006 rtt50=202846 rtt95=205219 retrans=9756 sent=281710360 samples=273 wnd=18610176 cwnd=33967
+FLOW guard 1000 multi 1101 2 rb=131072 pauses=32 stall_us=10585724 bytes=229443624 gap=713568 sb=87040 sacked=13657 holes=261 blocked=118 flight=13841 rwnd_us=8996000 snd_us=0 dsack=1 rto=1 ver=20006 rtt50=203226 rtt95=205801 retrans=8462 sent=247713360 samples=272 wnd=17107968 cwnd=33847
+FLOW guard 1000 multi 1101 3 rb=131072 pauses=31 stall_us=11437997 bytes=191744224 gap=806769 sb=87040 sacked=13477 holes=269 blocked=101 flight=13821 rwnd_us=9859000 snd_us=0 dsack=12 rto=0 ver=20006 rtt50=203336 rtt95=213793 retrans=7193 sent=206987552 samples=273 wnd=18061312 cwnd=33839
+FLOW guard 1000 multi 1101 4 rb=131072 pauses=32 stall_us=9651369 bytes=236379440 gap=615509 sb=87040 sacked=13460 holes=271 blocked=141 flight=13837 rwnd_us=8617000 snd_us=0 dsack=1 rto=0 ver=20006 rtt50=203289 rtt95=206189 retrans=8782 sent=255322008 samples=272 wnd=14894080 cwnd=33839
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 19029
+qdisc netem 8001: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 1052137476 bytes 695002 pkt (dropped 36972, overlimits 0 requeues 0)
+REPAIR guard 1000 multi 1101 4
+ARMED guard 1000 multi 1101 41
+START bbr 1000 multi 1101
+FLOW bbr 1000 multi 1101 1 rb=131072 pauses=28 stall_us=7563525 bytes=26557584 gap=486705 sb=87040 sacked=1530 holes=274 blocked=4 flight=1817 rwnd_us=362000 snd_us=0 dsack=0 rto=0 ver=0 rtt50=203157 rtt95=203933 retrans=957 sent=27225112 samples=274 wnd=10451968 cwnd=520
+FLOW bbr 1000 multi 1101 2 rb=131072 pauses=27 stall_us=8983252 bytes=71049904 gap=710344 sb=87040 sacked=6367 holes=275 blocked=7 flight=7464 rwnd_us=904000 snd_us=0 dsack=2 rto=0 ver=0 rtt50=202965 rtt95=203704 retrans=2705 sent=74645288 samples=275 wnd=19829760 cwnd=548
+FLOW bbr 1000 multi 1101 3 rb=131072 pauses=24 stall_us=6565384 bytes=141289640 gap=512814 sb=87040 sacked=10251 holes=273 blocked=18 flight=10640 rwnd_us=955000 snd_us=0 dsack=0 rto=0 ver=0 rtt50=202689 rtt95=203554 retrans=5238 sent=147781024 samples=273 wnd=19542016 cwnd=862
+FLOW bbr 1000 multi 1101 4 rb=131072 pauses=19 stall_us=5037972 bytes=16249456 gap=511657 sb=87040 sacked=690 holes=273 blocked=0 flight=899 rwnd_us=0 snd_us=0 dsack=0 rto=0 ver=0 rtt50=203101 rtt95=203773 retrans=583 sent=17432472 samples=274 wnd=4873216 cwnd=480
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 15650
+qdisc netem 8003: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 276338904 bytes 182534 pkt (dropped 9834, overlimits 0 requeues 0)
+START base 1000 multi 1101
+FLOW base 1000 multi 1101 1 rb=131072 pauses=35 stall_us=9889966 bytes=274113864 gap=507101 sb=87040 sacked=13499 holes=259 blocked=114 flight=13848 rwnd_us=7928000 snd_us=0 dsack=0 rto=0 ver=20002 rtt50=204844 rtt95=213501 retrans=10124 sent=291684112 samples=272 wnd=18771968 cwnd=37039
+FLOW base 1000 multi 1101 2 rb=131072 pauses=35 stall_us=9250805 bytes=284822768 gap=553810 sb=87040 sacked=13663 holes=267 blocked=115 flight=13846 rwnd_us=8093000 snd_us=0 dsack=0 rto=0 ver=20002 rtt50=203101 rtt95=213328 retrans=10585 sent=300958808 samples=274 wnd=13104128 cwnd=37443
+FLOW base 1000 multi 1101 3 rb=131072 pauses=33 stall_us=8917956 bytes=285232832 gap=574843 sb=87040 sacked=13571 holes=266 blocked=134 flight=13836 rwnd_us=7775000 snd_us=0 dsack=7 rto=0 ver=20002 rtt50=203616 rtt95=213206 retrans=10651 sent=301597432 samples=272 wnd=16798720 cwnd=37028
+FLOW base 1000 multi 1101 4 rb=131072 pauses=34 stall_us=11161296 bytes=265994368 gap=922861 sb=87040 sacked=13693 holes=253 blocked=109 flight=13846 rwnd_us=8779000 snd_us=0 dsack=0 rto=0 ver=20002 rtt50=204941 rtt95=216150 retrans=9245 sent=270977816 samples=273 wnd=13307904 cwnd=37420
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 14175
+qdisc netem 8004: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 1239985588 bytes 819070 pkt (dropped 43420, overlimits 0 requeues 0)
+START first 1000 multi 1101
+FLOW first 1000 multi 1101 1 rb=131072 pauses=30 stall_us=10939599 bytes=221722856 gap=784195 sb=87040 sacked=13731 holes=256 blocked=119 flight=13845 rwnd_us=9179000 snd_us=0 dsack=15 rto=1 ver=20003 rtt50=204841 rtt95=218029 retrans=8518 sent=240538264 samples=274 wnd=14053376 cwnd=58687
+FLOW first 1000 multi 1101 2 rb=131072 pauses=35 stall_us=9450924 bytes=271868096 gap=528905 sb=87040 sacked=13284 holes=267 blocked=128 flight=13849 rwnd_us=7890000 snd_us=0 dsack=0 rto=0 ver=20003 rtt50=203444 rtt95=216350 retrans=10081 sent=290242024 samples=274 wnd=20026368 cwnd=45308
+FLOW first 1000 multi 1101 3 rb=131072 pauses=32 stall_us=11080145 bytes=229364960 gap=1103953 sb=87040 sacked=13750 holes=261 blocked=128 flight=13848 rwnd_us=9031000 snd_us=0 dsack=1 rto=2 ver=20003 rtt50=203394 rtt95=213706 retrans=8701 sent=243884576 samples=274 wnd=11101184 cwnd=44689
+FLOW first 1000 multi 1101 4 rb=131072 pauses=35 stall_us=9425456 bytes=288577536 gap=525869 sb=87040 sacked=13403 holes=267 blocked=111 flight=13837 rwnd_us=7802000 snd_us=0 dsack=0 rto=0 ver=20003 rtt50=203027 rtt95=216128 retrans=10618 sent=301284792 samples=274 wnd=13176832 cwnd=45742
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 16386
+qdisc netem 8005: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 1154173368 bytes 762386 pkt (dropped 40535, overlimits 0 requeues 0)
+START off 1000 multi 1101
+FLOW off 1000 multi 1101 1 rb=131072 pauses=34 stall_us=10360911 bytes=276787496 gap=760681 sb=87040 sacked=13832 holes=262 blocked=113 flight=13848 rwnd_us=8043000 snd_us=0 dsack=0 rto=0 ver=20004 rtt50=202697 rtt95=204940 retrans=10501 sent=294802208 samples=272 wnd=19680256 cwnd=33864
+FLOW off 1000 multi 1101 2 rb=131072 pauses=32 stall_us=9551359 bytes=264585448 gap=606727 sb=87040 sacked=13505 holes=263 blocked=135 flight=13849 rwnd_us=8333000 snd_us=0 dsack=0 rto=0 ver=20004 rtt50=202807 rtt95=205545 retrans=9684 sent=290672504 samples=274 wnd=19648512 cwnd=33886
+FLOW off 1000 multi 1101 3 rb=131072 pauses=33 stall_us=9975583 bytes=233865744 gap=610081 sb=87040 sacked=13613 holes=265 blocked=107 flight=13718 rwnd_us=8758000 snd_us=0 dsack=6 rto=0 ver=20004 rtt50=202998 rtt95=206506 retrans=9093 sent=246768760 samples=273 wnd=17420288 cwnd=33943
+FLOW off 1000 multi 1101 4 rb=131072 pauses=40 stall_us=10619659 bytes=262810400 gap=500915 sb=87040 sacked=13538 holes=266 blocked=119 flight=13849 rwnd_us=8209000 snd_us=0 dsack=12 rto=0 ver=20004 rtt50=202912 rtt95=204560 retrans=9911 sent=288248696 samples=274 wnd=16432128 cwnd=33839
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 18579
+qdisc netem 8006: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 1190041122 bytes 786081 pkt (dropped 41627, overlimits 0 requeues 0)
+REPAIR off 1000 multi 1101 0
+START second 1000 multi 1101
+FLOW second 1000 multi 1101 1 rb=131072 pauses=33 stall_us=11414362 bytes=175327032 gap=548872 sb=87040 sacked=13599 holes=272 blocked=144 flight=13675 rwnd_us=10785000 snd_us=0 dsack=31 rto=0 ver=20004 rtt50=202793 rtt95=204255 retrans=6947 sent=197231064 samples=274 wnd=17319936 cwnd=33967
+FLOW second 1000 multi 1101 2 rb=131072 pauses=32 stall_us=11849721 bytes=176517992 gap=734347 sb=87040 sacked=13747 holes=267 blocked=134 flight=13838 rwnd_us=10942000 snd_us=0 dsack=26 rto=0 ver=20004 rtt50=202479 rtt95=203712 retrans=6653 sent=193579120 samples=274 wnd=14089216 cwnd=33667
+FLOW second 1000 multi 1101 3 rb=131072 pauses=27 stall_us=10502757 bytes=176147792 gap=592924 sb=87040 sacked=13167 holes=271 blocked=132 flight=13596 rwnd_us=10679000 snd_us=0 dsack=26 rto=0 ver=20004 rtt50=202676 rtt95=203781 retrans=6682 sent=191178536 samples=275 wnd=16428032 cwnd=33839
+FLOW second 1000 multi 1101 4 rb=131072 pauses=29 stall_us=10747380 bytes=196791240 gap=476550 sb=87040 sacked=13496 holes=272 blocked=72 flight=13839 rwnd_us=10191000 snd_us=0 dsack=24 rto=0 ver=20004 rtt50=202647 rtt95=203704 retrans=6733 sent=204793312 samples=274 wnd=10553344 cwnd=33407
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 22134
+qdisc netem 8007: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 843578762 bytes 557233 pkt (dropped 29603, overlimits 0 requeues 0)
+REPAIR second 1000 multi 1101 122
+START third 1000 multi 1101
+FLOW third 1000 multi 1101 1 rb=131072 pauses=30 stall_us=8689965 bytes=267012808 gap=513566 sb=87040 sacked=12844 holes=268 blocked=97 flight=13829 rwnd_us=7666000 snd_us=0 dsack=7 rto=0 ver=20005 rtt50=203187 rtt95=204890 retrans=10109 sent=275335152 samples=272 wnd=13886464 cwnd=33839
+FLOW third 1000 multi 1101 2 rb=131072 pauses=34 stall_us=10302546 bytes=246965936 gap=615659 sb=87040 sacked=13380 holes=265 blocked=121 flight=13824 rwnd_us=8897000 snd_us=0 dsack=1 rto=0 ver=20005 rtt50=203077 rtt95=205229 retrans=9069 sent=252457744 samples=271 wnd=12659712 cwnd=33839
+FLOW third 1000 multi 1101 3 rb=131072 pauses=26 stall_us=10441590 bytes=208579120 gap=819236 sb=87040 sacked=13659 holes=261 blocked=134 flight=13844 rwnd_us=9818000 snd_us=0 dsack=19 rto=0 ver=20005 rtt50=203016 rtt95=205521 retrans=7647 sent=214182448 samples=271 wnd=12972032 cwnd=33948
+FLOW third 1000 multi 1101 4 rb=131072 pauses=28 stall_us=11709478 bytes=180857504 gap=847626 sb=87040 sacked=13478 holes=253 blocked=119 flight=13846 rwnd_us=10114000 snd_us=0 dsack=14 rto=0 ver=20005 rtt50=203090 rtt95=210086 retrans=6861 sent=201315752 samples=271 wnd=16753664 cwnd=33816
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 14923
+qdisc netem 8008: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 1026296374 bytes 677929 pkt (dropped 36020, overlimits 0 requeues 0)
+REPAIR third 1000 multi 1101 0
+START fourth 1000 multi 1101
+FLOW fourth 1000 multi 1101 1 rb=131072 pauses=34 stall_us=9309822 bytes=283953968 gap=514440 sb=87040 sacked=13541 holes=262 blocked=106 flight=13846 rwnd_us=7733000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=203005 rtt95=204559 retrans=9756 sent=293606960 samples=274 wnd=13877248 cwnd=33839
+FLOW fourth 1000 multi 1101 2 rb=131072 pauses=34 stall_us=9095635 bytes=285544648 gap=510307 sb=87040 sacked=13408 holes=267 blocked=102 flight=13835 rwnd_us=7670000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=203036 rtt95=204830 retrans=10805 sent=302216664 samples=272 wnd=11392000 cwnd=33858
+FLOW fourth 1000 multi 1101 3 rb=131072 pauses=33 stall_us=9587408 bytes=251401192 gap=610843 sb=87040 sacked=13182 holes=268 blocked=144 flight=13813 rwnd_us=8355000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=203167 rtt95=204432 retrans=9039 sent=266885432 samples=273 wnd=16106496 cwnd=33839
+FLOW fourth 1000 multi 1101 4 rb=131072 pauses=33 stall_us=9652684 bytes=252769768 gap=625402 sb=87040 sacked=13502 holes=268 blocked=135 flight=13761 rwnd_us=8429000 snd_us=0 dsack=42 rto=0 ver=20006 rtt50=203020 rtt95=204576 retrans=9241 sent=270270632 samples=272 wnd=14987264 cwnd=33967
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 17911
+qdisc netem 8009: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1101
+ Sent 1205044332 bytes 795994 pkt (dropped 42311, overlimits 0 requeues 0)
+REPAIR fourth 1000 multi 1101 0
+ARMED fourth 1000 multi 1101 0
+START fourth 1000 multi 1202
+FLOW fourth 1000 multi 1202 1 rb=131072 pauses=34 stall_us=9289775 bytes=257900472 gap=606435 sb=87040 sacked=13481 holes=262 blocked=124 flight=13847 rwnd_us=8016000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=203199 rtt95=206495 retrans=9773 sent=281157104 samples=271 wnd=14370816 cwnd=33852
+FLOW fourth 1000 multi 1202 2 rb=131072 pauses=37 stall_us=9654174 bytes=263056896 gap=345112 sb=87040 sacked=12909 holes=271 blocked=111 flight=13328 rwnd_us=8178000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=203096 rtt95=205360 retrans=9496 sent=278462744 samples=272 wnd=16599040 cwnd=33974
+FLOW fourth 1000 multi 1202 3 rb=131072 pauses=36 stall_us=9523064 bytes=273240456 gap=507592 sb=87040 sacked=13600 holes=268 blocked=90 flight=13848 rwnd_us=7317000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=203135 rtt95=204881 retrans=10057 sent=299295960 samples=273 wnd=20024320 cwnd=33967
+FLOW fourth 1000 multi 1202 4 rb=131072 pauses=30 stall_us=11426011 bytes=212015008 gap=773901 sb=87040 sacked=13580 holes=265 blocked=123 flight=13827 rwnd_us=8955000 snd_us=0 dsack=3 rto=1 ver=20006 rtt50=203507 rtt95=206153 retrans=7910 sent=218625464 samples=271 wnd=12879872 cwnd=33842
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 17397
+qdisc netem 800a: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 1161149666 bytes 767001 pkt (dropped 40338, overlimits 0 requeues 0)
+REPAIR fourth 1000 multi 1202 0
+ARMED fourth 1000 multi 1202 0
+START third 1000 multi 1202
+FLOW third 1000 multi 1202 1 rb=131072 pauses=32 stall_us=10521138 bytes=236185560 gap=422609 sb=87040 sacked=13765 holes=261 blocked=130 flight=13848 rwnd_us=9769000 snd_us=0 dsack=7 rto=0 ver=20005 rtt50=202743 rtt95=205241 retrans=8440 sent=242075744 samples=273 wnd=14702592 cwnd=33839
+FLOW third 1000 multi 1202 2 rb=131072 pauses=30 stall_us=11985720 bytes=193004712 gap=831290 sb=87040 sacked=13661 holes=266 blocked=113 flight=13823 rwnd_us=10019000 snd_us=0 dsack=60 rto=1 ver=20005 rtt50=203223 rtt95=205808 retrans=7049 sent=211746176 samples=273 wnd=19074048 cwnd=33850
+FLOW third 1000 multi 1202 3 rb=131072 pauses=33 stall_us=10596723 bytes=228878528 gap=632026 sb=87040 sacked=13477 holes=259 blocked=118 flight=13847 rwnd_us=9033000 snd_us=0 dsack=1 rto=0 ver=20005 rtt50=202885 rtt95=205036 retrans=9827 sent=256996376 samples=274 wnd=20040704 cwnd=33967
+FLOW third 1000 multi 1202 4 rb=131072 pauses=31 stall_us=11439745 bytes=207826336 gap=741648 sb=87040 sacked=13727 holes=269 blocked=134 flight=13837 rwnd_us=10177000 snd_us=0 dsack=15 rto=0 ver=20005 rtt50=202911 rtt95=203956 retrans=7561 sent=210718600 samples=274 wnd=11650048 cwnd=33841
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 15721
+qdisc netem 800b: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 980046714 bytes 647373 pkt (dropped 34216, overlimits 0 requeues 0)
+REPAIR third 1000 multi 1202 0
+START second 1000 multi 1202
+FLOW second 1000 multi 1202 1 rb=131072 pauses=30 stall_us=11327998 bytes=188500712 gap=603380 sb=87040 sacked=13270 holes=267 blocked=129 flight=13800 rwnd_us=10456000 snd_us=0 dsack=27 rto=0 ver=20004 rtt50=202794 rtt95=204127 retrans=7113 sent=200410672 samples=273 wnd=13751296 cwnd=33854
+FLOW second 1000 multi 1202 2 rb=131072 pauses=30 stall_us=11171356 bytes=168318040 gap=523499 sb=87040 sacked=13146 holes=273 blocked=159 flight=13373 rwnd_us=10804000 snd_us=0 dsack=23 rto=0 ver=20004 rtt50=202650 rtt95=204049 retrans=6529 sent=193763712 samples=274 wnd=18811904 cwnd=33967
+FLOW second 1000 multi 1202 3 rb=131072 pauses=30 stall_us=11184545 bytes=188215816 gap=691608 sb=87040 sacked=13392 holes=272 blocked=107 flight=13542 rwnd_us=9877000 snd_us=0 dsack=25 rto=0 ver=20004 rtt50=202905 rtt95=203859 retrans=6941 sent=202269864 samples=272 wnd=13631488 cwnd=33839
+FLOW second 1000 multi 1202 4 rb=131072 pauses=31 stall_us=11134198 bytes=204161672 gap=434596 sb=87040 sacked=13741 holes=270 blocked=107 flight=13843 rwnd_us=10576000 snd_us=0 dsack=22 rto=0 ver=20004 rtt50=202641 rtt95=203804 retrans=7275 sent=218120992 samples=275 wnd=19825664 cwnd=33936
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 18849
+qdisc netem 800c: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 873428534 bytes 576951 pkt (dropped 30247, overlimits 0 requeues 0)
+REPAIR second 1000 multi 1202 124
+START off 1000 multi 1202
+FLOW off 1000 multi 1202 1 rb=131072 pauses=31 stall_us=9591998 bytes=257515176 gap=544950 sb=87040 sacked=13580 holes=260 blocked=99 flight=13847 rwnd_us=7794000 snd_us=0 dsack=0 rto=0 ver=20004 rtt50=202872 rtt95=203775 retrans=9105 sent=267614112 samples=275 wnd=17054720 cwnd=33845
+FLOW off 1000 multi 1202 2 rb=131072 pauses=31 stall_us=9085478 bytes=272727488 gap=508191 sb=87040 sacked=13703 holes=261 blocked=109 flight=13841 rwnd_us=7720000 snd_us=0 dsack=0 rto=0 ver=20004 rtt50=202740 rtt95=203951 retrans=10259 sent=298684720 samples=273 wnd=19363840 cwnd=33967
+FLOW off 1000 multi 1202 3 rb=131072 pauses=35 stall_us=9481487 bytes=278421504 gap=512707 sb=87040 sacked=13616 holes=266 blocked=104 flight=13846 rwnd_us=7650000 snd_us=0 dsack=0 rto=0 ver=20004 rtt50=202899 rtt95=203953 retrans=10500 sent=296184048 samples=274 wnd=16051200 cwnd=33926
+FLOW off 1000 multi 1202 4 rb=131072 pauses=35 stall_us=10411898 bytes=255626512 gap=769171 sb=87040 sacked=13648 holes=262 blocked=113 flight=13841 rwnd_us=8178000 snd_us=0 dsack=0 rto=0 ver=20004 rtt50=202706 rtt95=204567 retrans=9349 sent=278078096 samples=274 wnd=17334272 cwnd=33839
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 17921
+qdisc netem 800d: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 1209268566 bytes 798783 pkt (dropped 42302, overlimits 0 requeues 0)
+REPAIR off 1000 multi 1202 0
+START first 1000 multi 1202
+FLOW first 1000 multi 1202 1 rb=131072 pauses=34 stall_us=10505479 bytes=225059936 gap=636747 sb=87040 sacked=13248 holes=264 blocked=122 flight=13839 rwnd_us=9153000 snd_us=0 dsack=2 rto=0 ver=20003 rtt50=203926 rtt95=212802 retrans=9223 sent=246259808 samples=272 wnd=19695616 cwnd=52448
+FLOW first 1000 multi 1202 2 rb=131072 pauses=34 stall_us=8792543 bytes=268172992 gap=339479 sb=87040 sacked=12952 holes=269 blocked=118 flight=13781 rwnd_us=7970000 snd_us=0 dsack=0 rto=0 ver=20003 rtt50=203524 rtt95=210903 retrans=10372 sent=291719744 samples=273 wnd=18551808 cwnd=47226
+FLOW first 1000 multi 1202 3 rb=131072 pauses=35 stall_us=11936966 bytes=214120912 gap=812049 sb=87040 sacked=13778 holes=265 blocked=94 flight=13826 rwnd_us=9601000 snd_us=0 dsack=6 rto=0 ver=20003 rtt50=203356 rtt95=212236 retrans=8149 sent=229767752 samples=272 wnd=14508032 cwnd=62001
+FLOW first 1000 multi 1202 4 rb=131072 pauses=37 stall_us=9942803 bytes=277000432 gap=475265 sb=87040 sacked=13618 holes=269 blocked=120 flight=13837 rwnd_us=8077000 snd_us=0 dsack=0 rto=0 ver=20003 rtt50=203263 rtt95=212032 retrans=10198 sent=298750656 samples=274 wnd=19773440 cwnd=47235
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 18697
+qdisc netem 800e: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 1135387530 bytes 749979 pkt (dropped 39398, overlimits 0 requeues 0)
+START base 1000 multi 1202
+FLOW base 1000 multi 1202 1 rb=131072 pauses=30 stall_us=10960619 bytes=219790456 gap=715591 sb=87040 sacked=13683 holes=270 blocked=120 flight=13848 rwnd_us=9563000 snd_us=0 dsack=59 rto=0 ver=20002 rtt50=204229 rtt95=212153 retrans=8347 sent=228552000 samples=274 wnd=14756864 cwnd=37535
+FLOW base 1000 multi 1202 2 rb=131072 pauses=36 stall_us=10143107 bytes=258831104 gap=578795 sb=87040 sacked=13550 holes=259 blocked=101 flight=13803 rwnd_us=8283000 snd_us=0 dsack=0 rto=0 ver=20002 rtt50=203808 rtt95=209969 retrans=9747 sent=279186136 samples=272 wnd=13718528 cwnd=36806
+FLOW base 1000 multi 1202 3 rb=131072 pauses=35 stall_us=10324602 bytes=258566560 gap=510696 sb=87040 sacked=13659 holes=264 blocked=95 flight=13849 rwnd_us=8429000 snd_us=0 dsack=0 rto=0 ver=20002 rtt50=203847 rtt95=210085 retrans=9713 sent=277313528 samples=273 wnd=19770368 cwnd=36756
+FLOW base 1000 multi 1202 4 rb=131072 pauses=37 stall_us=9788957 bytes=281725632 gap=503662 sb=87040 sacked=13350 holes=263 blocked=116 flight=13828 rwnd_us=7929000 snd_us=0 dsack=0 rto=0 ver=20002 rtt50=203068 rtt95=210009 retrans=9909 sent=299524448 samples=272 wnd=19075072 cwnd=37222
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 17837
+qdisc netem 800f: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 1169949432 bytes 772804 pkt (dropped 40818, overlimits 0 requeues 0)
+START bbr 1000 multi 1202
+FLOW bbr 1000 multi 1202 1 rb=131072 pauses=20 stall_us=6193217 bytes=141338072 gap=520674 sb=87040 sacked=9424 holes=274 blocked=27 flight=11609 rwnd_us=1485000 snd_us=0 dsack=0 rto=0 ver=0 rtt50=202691 rtt95=203465 retrans=5078 sent=145043504 samples=274 wnd=19786752 cwnd=802
+FLOW bbr 1000 multi 1202 2 rb=131072 pauses=28 stall_us=8056356 bytes=41130264 gap=548604 sb=87040 sacked=2643 holes=275 blocked=3 flight=3266 rwnd_us=425000 snd_us=0 dsack=2 rto=0 ver=0 rtt50=203052 rtt95=203715 retrans=1544 sent=42795464 samples=275 wnd=19838976 cwnd=516
+FLOW bbr 1000 multi 1202 3 rb=131072 pauses=24 stall_us=7378452 bytes=75298920 gap=499099 sb=87040 sacked=6631 holes=274 blocked=8 flight=7747 rwnd_us=514000 snd_us=0 dsack=12 rto=0 ver=0 rtt50=202996 rtt95=203713 retrans=2711 sent=74939032 samples=274 wnd=19836928 cwnd=550
+FLOW bbr 1000 multi 1202 4 rb=131072 pauses=23 stall_us=6422886 bytes=15202552 gap=575704 sb=87040 sacked=505 holes=274 blocked=0 flight=717 rwnd_us=0 snd_us=0 dsack=0 rto=0 ver=0 rtt50=203184 rtt95=203722 retrans=563 sent=16317512 samples=274 wnd=1722368 cwnd=480
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 17612
+qdisc netem 8010: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 300316356 bytes 198370 pkt (dropped 10457, overlimits 0 requeues 0)
+START guard 1000 multi 1202
+FLOW guard 1000 multi 1202 1 rb=131072 pauses=30 stall_us=8221961 bytes=248403168 gap=466853 sb=87040 sacked=11939 holes=273 blocked=121 flight=13183 rwnd_us=7596000 snd_us=0 dsack=1 rto=0 ver=20006 rtt50=202964 rtt95=204495 retrans=9440 sent=272930728 samples=274 wnd=13164544 cwnd=33920
+FLOW guard 1000 multi 1202 2 rb=131072 pauses=34 stall_us=9522191 bytes=273559152 gap=499711 sb=87040 sacked=13504 holes=267 blocked=137 flight=13841 rwnd_us=7593000 snd_us=0 dsack=1 rto=0 ver=20006 rtt50=202849 rtt95=203806 retrans=9624 sent=282397424 samples=273 wnd=11319296 cwnd=33967
+FLOW guard 1000 multi 1202 3 rb=131072 pauses=33 stall_us=10064969 bytes=228700608 gap=628001 sb=87040 sacked=13539 holes=267 blocked=119 flight=13841 rwnd_us=8025000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=202853 rtt95=204198 retrans=8422 sent=253714464 samples=274 wnd=16447488 cwnd=33909
+FLOW guard 1000 multi 1202 4 rb=131072 pauses=32 stall_us=8423436 bytes=278703080 gap=404526 sb=87040 sacked=12979 holes=270 blocked=80 flight=13811 rwnd_us=7285000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=202857 rtt95=204545 retrans=10359 sent=297367168 samples=274 wnd=18051072 cwnd=33961
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 20737
+qdisc netem 8011: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1202
+ Sent 1181822472 bytes 780652 pkt (dropped 41160, overlimits 0 requeues 0)
+REPAIR guard 1000 multi 1202 2
+ARMED guard 1000 multi 1202 104
+START second 1000 multi 1303
+FLOW second 1000 multi 1303 1 rb=131072 pauses=34 stall_us=12851037 bytes=164629008 gap=840823 sb=87040 sacked=12979 holes=273 blocked=171 flight=13520 rwnd_us=10792000 snd_us=0 dsack=29 rto=1 ver=20004 rtt50=202678 rtt95=206299 retrans=6062 sent=180252928 samples=273 wnd=16373760 cwnd=33408
+FLOW second 1000 multi 1303 2 rb=131072 pauses=27 stall_us=9962554 bytes=185336936 gap=562794 sb=87040 sacked=13341 holes=271 blocked=97 flight=13532 rwnd_us=10495000 snd_us=0 dsack=27 rto=0 ver=20004 rtt50=202829 rtt95=204391 retrans=6922 sent=199648000 samples=272 wnd=12827648 cwnd=33861
+FLOW second 1000 multi 1303 3 rb=131072 pauses=27 stall_us=9897064 bytes=193191024 gap=551836 sb=87040 sacked=12853 holes=272 blocked=141 flight=13723 rwnd_us=10205000 snd_us=0 dsack=24 rto=0 ver=20004 rtt50=202699 rtt95=203829 retrans=7033 sent=203919256 samples=275 wnd=17680384 cwnd=33844
+FLOW second 1000 multi 1303 4 rb=131072 pauses=28 stall_us=9887086 bytes=182047944 gap=594996 sb=87040 sacked=12913 holes=272 blocked=148 flight=13532 rwnd_us=10536000 snd_us=0 dsack=20 rto=0 ver=20004 rtt50=202749 rtt95=204151 retrans=6687 sent=194456472 samples=274 wnd=14528512 cwnd=33839
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 19730
+qdisc netem 8012: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 846289136 bytes 559020 pkt (dropped 29665, overlimits 0 requeues 0)
+REPAIR second 1000 multi 1303 125
+START third 1000 multi 1303
+FLOW third 1000 multi 1303 1 rb=131072 pauses=28 stall_us=7975629 bytes=253631456 gap=370281 sb=87040 sacked=12704 holes=273 blocked=124 flight=13713 rwnd_us=8904000 snd_us=0 dsack=7 rto=0 ver=20005 rtt50=202770 rtt95=204480 retrans=9076 sent=256894680 samples=273 wnd=12120064 cwnd=33852
+FLOW third 1000 multi 1303 2 rb=131072 pauses=29 stall_us=9929755 bytes=202158960 gap=762537 sb=87040 sacked=12883 holes=274 blocked=138 flight=13338 rwnd_us=9859000 snd_us=0 dsack=5 rto=0 ver=20005 rtt50=202765 rtt95=205071 retrans=7313 sent=220952448 samples=274 wnd=16114688 cwnd=33873
+FLOW third 1000 multi 1303 3 rb=131072 pauses=34 stall_us=11562606 bytes=204687208 gap=939826 sb=87040 sacked=13335 holes=268 blocked=135 flight=13770 rwnd_us=9574000 snd_us=0 dsack=20 rto=0 ver=20005 rtt50=202868 rtt95=204703 retrans=7660 sent=214570280 samples=273 wnd=16750592 cwnd=33839
+FLOW third 1000 multi 1303 4 rb=131072 pauses=32 stall_us=10051899 bytes=241142680 gap=704013 sb=87040 sacked=13373 holes=272 blocked=154 flight=13802 rwnd_us=8727000 snd_us=0 dsack=0 rto=0 ver=20005 rtt50=202810 rtt95=204259 retrans=9329 sent=260941784 samples=273 wnd=16948224 cwnd=33961
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 20105
+qdisc netem 8013: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 1028817858 bytes 679589 pkt (dropped 36079, overlimits 0 requeues 0)
+REPAIR third 1000 multi 1303 0
+START fourth 1000 multi 1303
+FLOW fourth 1000 multi 1303 1 rb=131072 pauses=35 stall_us=9120234 bytes=272598448 gap=315989 sb=87040 sacked=13265 holes=272 blocked=113 flight=13836 rwnd_us=7654000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=202880 rtt95=204340 retrans=9978 sent=288959624 samples=274 wnd=19738624 cwnd=33967
+FLOW fourth 1000 multi 1303 2 rb=131072 pauses=34 stall_us=9111098 bytes=267234240 gap=517815 sb=87040 sacked=13134 holes=268 blocked=87 flight=13458 rwnd_us=7699000 snd_us=0 dsack=2 rto=0 ver=20006 rtt50=202669 rtt95=204125 retrans=9688 sent=287659512 samples=273 wnd=18032640 cwnd=33899
+FLOW fourth 1000 multi 1303 3 rb=131072 pauses=32 stall_us=9314846 bytes=248921760 gap=541959 sb=87040 sacked=12946 holes=270 blocked=118 flight=13750 rwnd_us=8089000 snd_us=0 dsack=0 rto=0 ver=20006 rtt50=202791 rtt95=204300 retrans=9288 sent=275345864 samples=273 wnd=18571264 cwnd=33967
+FLOW fourth 1000 multi 1303 4 rb=131072 pauses=28 stall_us=10468382 bytes=214515368 gap=1719629 sb=87040 sacked=13115 holes=269 blocked=104 flight=13823 rwnd_us=8913000 snd_us=0 dsack=1 rto=2 ver=20006 rtt50=202998 rtt95=207782 retrans=7925 sent=236581856 samples=274 wnd=19505152 cwnd=33967
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 21185
+qdisc netem 8014: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 1148108494 bytes 758383 pkt (dropped 40335, overlimits 0 requeues 0)
+REPAIR fourth 1000 multi 1303 0
+ARMED fourth 1000 multi 1303 0
+START guard 1000 multi 1303
+FLOW guard 1000 multi 1303 1 rb=131072 pauses=32 stall_us=11141258 bytes=231577520 gap=663881 sb=87040 sacked=13539 holes=257 blocked=100 flight=13845 rwnd_us=8760000 snd_us=0 dsack=4 rto=0 ver=20006 rtt50=202857 rtt95=204058 retrans=8609 sent=248076216 samples=275 wnd=20024320 cwnd=33967
+FLOW guard 1000 multi 1303 2 rb=131072 pauses=29 stall_us=9068515 bytes=259971496 gap=936526 sb=87040 sacked=13650 holes=267 blocked=97 flight=13836 rwnd_us=8064000 snd_us=0 dsack=1 rto=0 ver=20006 rtt50=202907 rtt95=203876 retrans=9253 sent=273071968 samples=273 wnd=20049920 cwnd=33839
+FLOW guard 1000 multi 1303 3 rb=131072 pauses=37 stall_us=10228171 bytes=262345232 gap=403982 sb=87040 sacked=13547 holes=270 blocked=125 flight=13716 rwnd_us=7812000 snd_us=0 dsack=1 rto=0 ver=20006 rtt50=202726 rtt95=203919 retrans=9555 sent=276792456 samples=274 wnd=13755392 cwnd=33839
+FLOW guard 1000 multi 1303 4 rb=131072 pauses=31 stall_us=9197516 bytes=264336896 gap=504535 sb=87040 sacked=13321 holes=270 blocked=133 flight=13786 rwnd_us=7973000 snd_us=0 dsack=1 rto=0 ver=20006 rtt50=202745 rtt95=205031 retrans=9910 sent=287832120 samples=274 wnd=11362304 cwnd=33967
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 20122
+qdisc netem 8015: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 1167528662 bytes 771215 pkt (dropped 41018, overlimits 0 requeues 0)
+REPAIR guard 1000 multi 1303 1
+ARMED guard 1000 multi 1303 81
+START off 1000 multi 1303
+FLOW off 1000 multi 1303 1 rb=131072 pauses=29 stall_us=10727974 bytes=180669632 gap=821349 sb=87040 sacked=13458 holes=275 blocked=126 flight=13674 rwnd_us=9952000 snd_us=0 dsack=19 rto=0 ver=20004 rtt50=202826 rtt95=204243 retrans=7772 sent=200152472 samples=275 wnd=17290240 cwnd=33946
+FLOW off 1000 multi 1303 2 rb=131072 pauses=31 stall_us=11628997 bytes=162629192 gap=766732 sb=87040 sacked=13503 holes=267 blocked=120 flight=13844 rwnd_us=10530000 snd_us=0 dsack=8 rto=1 ver=20004 rtt50=202731 rtt95=205253 retrans=6926 sent=185601424 samples=274 wnd=17656832 cwnd=33914
+FLOW off 1000 multi 1303 3 rb=131072 pauses=33 stall_us=11165678 bytes=253212936 gap=611127 sb=87040 sacked=13561 holes=266 blocked=132 flight=13849 rwnd_us=9148000 snd_us=0 dsack=14 rto=0 ver=20004 rtt50=202504 rtt95=204062 retrans=9116 sent=274495792 samples=274 wnd=19103744 cwnd=33967
+FLOW off 1000 multi 1303 4 rb=131072 pauses=29 stall_us=10618448 bytes=196308016 gap=665405 sb=87040 sacked=12584 holes=273 blocked=86 flight=13260 rwnd_us=9783000 snd_us=0 dsack=7 rto=0 ver=20004 rtt50=202823 rtt95=206802 retrans=8072 sent=213223712 samples=274 wnd=19878912 cwnd=33218
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 20913
+qdisc netem 8016: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 925332780 bytes 611230 pkt (dropped 32291, overlimits 0 requeues 0)
+REPAIR off 1000 multi 1303 0
+START bbr 1000 multi 1303
+FLOW bbr 1000 multi 1303 1 rb=131072 pauses=23 stall_us=6389011 bytes=154640688 gap=554050 sb=87040 sacked=10542 holes=274 blocked=24 flight=12054 rwnd_us=1339000 snd_us=0 dsack=0 rto=0 ver=0 rtt50=202623 rtt95=203380 retrans=5657 sent=162678536 samples=274 wnd=19462144 cwnd=1576
+FLOW bbr 1000 multi 1303 2 rb=131072 pauses=24 stall_us=7359894 bytes=19556688 gap=614014 sb=87040 sacked=868 holes=273 blocked=0 flight=1110 rwnd_us=0 snd_us=0 dsack=1 rto=0 ver=0 rtt50=203083 rtt95=203866 retrans=704 sent=21171208 samples=273 wnd=6286336 cwnd=466
+FLOW bbr 1000 multi 1303 3 rb=131072 pauses=23 stall_us=6680239 bytes=144769080 gap=640306 sb=87040 sacked=9600 holes=274 blocked=10 flight=11140 rwnd_us=732000 snd_us=0 dsack=0 rto=0 ver=0 rtt50=202678 rtt95=203446 retrans=5210 sent=148420936 samples=274 wnd=19842048 cwnd=600
+FLOW bbr 1000 multi 1303 4 rb=131072 pauses=25 stall_us=6798240 bytes=75604384 gap=430799 sb=87040 sacked=5517 holes=274 blocked=2 flight=6857 rwnd_us=636000 snd_us=0 dsack=0 rto=0 ver=0 rtt50=202857 rtt95=203693 retrans=2752 sent=79025960 samples=274 wnd=19794944 cwnd=542
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 17668
+qdisc netem 8017: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 425960584 bytes 281360 pkt (dropped 14873, overlimits 0 requeues 0)
+START base 1000 multi 1303
+FLOW base 1000 multi 1303 1 rb=131072 pauses=32 stall_us=10294119 bytes=244647432 gap=589171 sb=87040 sacked=13650 holes=262 blocked=131 flight=13849 rwnd_us=8574000 snd_us=0 dsack=2 rto=0 ver=20002 rtt50=203545 rtt95=214174 retrans=9012 sent=258390368 samples=275 wnd=18835456 cwnd=37338
+FLOW base 1000 multi 1303 2 rb=131072 pauses=37 stall_us=9564618 bytes=265690256 gap=327153 sb=87040 sacked=13460 holes=273 blocked=84 flight=13840 rwnd_us=7644000 snd_us=0 dsack=0 rto=0 ver=20002 rtt50=203304 rtt95=213943 retrans=10200 sent=286331672 samples=274 wnd=18738176 cwnd=36903
+FLOW base 1000 multi 1303 3 rb=131072 pauses=30 stall_us=9451450 bytes=238276472 gap=626588 sb=87040 sacked=13511 holes=263 blocked=119 flight=13844 rwnd_us=8233000 snd_us=0 dsack=3 rto=0 ver=20002 rtt50=203318 rtt95=213732 retrans=8988 sent=259464536 samples=274 wnd=16483328 cwnd=36586
+FLOW base 1000 multi 1303 4 rb=131072 pauses=31 stall_us=9264424 bytes=258412080 gap=421364 sb=87040 sacked=13584 holes=262 blocked=127 flight=13849 rwnd_us=7963000 snd_us=0 dsack=1 rto=0 ver=20002 rtt50=203380 rtt95=212669 retrans=9184 sent=271655488 samples=274 wnd=19849216 cwnd=37137
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 19038
+qdisc netem 8018: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 1149868354 bytes 759545 pkt (dropped 40197, overlimits 0 requeues 0)
+START first 1000 multi 1303
+FLOW first 1000 multi 1303 1 rb=131072 pauses=37 stall_us=10548861 bytes=267142568 gap=531786 sb=87040 sacked=13318 holes=268 blocked=108 flight=13754 rwnd_us=8286000 snd_us=0 dsack=0 rto=0 ver=20003 rtt50=203284 rtt95=216324 retrans=9444 sent=281877672 samples=275 wnd=19052544 cwnd=45215
+FLOW first 1000 multi 1303 2 rb=131072 pauses=40 stall_us=12181173 bytes=221022032 gap=617439 sb=87040 sacked=13593 holes=260 blocked=142 flight=13844 rwnd_us=9025000 snd_us=0 dsack=29 rto=0 ver=20003 rtt50=203265 rtt95=215092 retrans=8081 sent=238396304 samples=274 wnd=20050944 cwnd=46661
+FLOW first 1000 multi 1303 3 rb=131072 pauses=33 stall_us=9376207 bytes=281770992 gap=528450 sb=87040 sacked=13479 holes=268 blocked=122 flight=13843 rwnd_us=7831000 snd_us=0 dsack=3 rto=0 ver=20003 rtt50=203268 rtt95=213364 retrans=10382 sent=298192680 samples=275 wnd=17886208 cwnd=48787
+FLOW first 1000 multi 1303 4 rb=131072 pauses=38 stall_us=10372516 bytes=284834936 gap=555504 sb=87040 sacked=13593 holes=256 blocked=78 flight=13849 rwnd_us=8036000 snd_us=0 dsack=3 rto=0 ver=20003 rtt50=203093 rtt95=212546 retrans=10155 sent=294252728 samples=273 wnd=20025344 cwnd=60541
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 21563
+qdisc netem 8019: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 1303
+ Sent 1202406396 bytes 794246 pkt (dropped 42476, overlimits 0 requeues 0)
+COMPLETE
+[  473.799530] reboot: Power down

@@ -12,6 +12,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef MEASURE_S
+#define MEASURE_S 6
+#endif
+#ifndef WARM_S
+#define WARM_S 2
+#endif
+#define SAMPLE_LIMIT (MEASURE_S * 20 + 8)
 #define CHECK(x) do { if ((x) < 0) { perror(#x); exit(1); } } while (0)
 static uint64_t now(void)
 {
@@ -83,9 +90,9 @@ int main(int argc, char **argv)
         usleep(1000);
     }
     while (now() < go) usleep(500);
-    uint64_t start = go + 2000000, end = start + 6000000;
+    uint64_t start = go + WARM_S * 1000000ULL, end = start + MEASURE_S * 1000000ULL;
     uint64_t count = 0, last = start, gap = 0, next = start;
-    uint32_t rtt[128], n = 0;
+    uint32_t rtt[SAMPLE_LIMIT], n = 0;
     unsigned long long stalled = 0;
     unsigned pauses = 0, sacked = 0, holes = 0, blocked = 0, inflight = 0;
     struct tcp_info before = {0};
@@ -96,7 +103,7 @@ int main(int argc, char **argv)
         CHECK(ok);
         uint64_t t = now();
         if (t >= end) break;
-        if (tx && t >= next && n < 128) {
+        if (tx && t >= next && n < SAMPLE_LIMIT) {
             struct tcp_info info = sample(fd);
             if (!n) before = info;
             if (info.tcpi_sacked > sacked) sacked = info.tcpi_sacked;

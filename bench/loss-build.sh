@@ -8,7 +8,7 @@ mv guest/new.ko guest/second.ko
 mkdir shadow third
 cp new/{brutal*.c,brutal.h,Makefile} shadow/
 python3 "$PLUS/bench/shadow.py" shadow
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} third/
+git -C "$PLUS" archive dfbf498ec515fe5e2a25ba71af86892f646693e4 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C third
 sed -i 's/\r$//' third/*
 for impl in shadow third; do
     (cd "$impl"; make -j4)

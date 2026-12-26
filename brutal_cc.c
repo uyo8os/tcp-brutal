@@ -25,6 +25,14 @@ static u64 brutal_effective_rate(const struct brutal *brutal)
     return div_u64(rate * (96 - brutal->pressure), 100);
 }
 
+static void advance_slots(struct brutal *brutal, u32 epoch)
+{
+    // Keep v2's four buckets. Clear skipped epochs even after an idle period.
+    for (u32 i = 0; i < min_t(u32, epoch - brutal->epoch, PKT_INFO_SLOTS); i++)
+        brutal->slots[(epoch - i) % PKT_INFO_SLOTS] = (struct brutal_pkt_info){0};
+    brutal->epoch = epoch;
+}
+
 void brutal_update_rate(struct sock *sk)
 {
     struct tcp_sock *tp = tcp_sk(sk);
@@ -37,14 +45,12 @@ void brutal_update_rate(struct sock *sk)
     u64 rate, bdp, cwnd;
     u32 cwnd_gain;
 
-    // Reuse three buckets. Unsigned age also handles epoch wrap.
+    advance_slots(brutal, epoch);
     for (int i = 0; i < PKT_INFO_SLOTS; i++)
     {
         const struct brutal_pkt_info *slot = &brutal->slots[i];
-        u32 age = epoch - slot->epoch;
+        u32 age = (epoch - i) % PKT_INFO_SLOTS;
 
-        if (age >= PKT_INFO_SLOTS)
-            continue;
         acked += slot->acked;
         losses += slot->losses;
         if (age < 2)
@@ -83,7 +89,10 @@ void brutal_update_rate(struct sock *sk)
         u64 held = (u64)tp->sacked_out * tp->mss_cache;
         u64 occupied = div_u64(held * 100, tp->snd_wnd);
 
-        if (occupied > 40)
+        // Only moderate new data when ACK progress has actually stalled
+        // and the receiver has less than two BDP of space.
+        if (occupied > 40 && (u32)(tp->tcp_mstamp - brutal->progress_us) >= rtt / 2 &&
+            tp->snd_wnd < 2 * mul_u64_u64_div_u64(brutal_effective_rate(brutal), base, USEC_PER_SEC))
             brutal->backlog = min_t(u64, 40, occupied - 40);
     }
 
@@ -186,25 +195,19 @@ static void brutal_group_reserve(struct sock *sk)
         brutal->resv_bytes = 0;
     }
 
-    // A full advertised window blocks new bytes, not data already sent.
-    // Reserve one MSS for recovery, then settle against actual bytes. Avoid
-    // holding up recovery behind another RTT of unrelated reservations.
-    if (tp->lost_out > tp->retrans_out && tcp_packets_in_flight(tp) < tp->snd_cwnd)
-    {
-        burst = tp->mss_cache;
-        goto reserve;
-    }
-
     // Reserve the next burst, if this call can actually send one
     unsent = tp->write_seq - tp->snd_nxt;
     if (!unsent)
-        return;
+    {
+        if (tp->lost_out <= tp->retrans_out)
+            return;
+        unsent = tp->mss_cache; // retransmission pending
+    }
     if (tcp_packets_in_flight(tp) >= tp->snd_cwnd || !after(tcp_wnd_end(tp), tp->snd_nxt))
         return;
 
     burst = brutal_burst_estimate(sk, rate, unsent);
 
-reserve:
     spin_lock_bh(&g->lock);
     start = max(g->next_ns, now - GROUP_MAX_LAG_NS);
     g->next_ns = start + div64_u64((u64)burst * NSEC_PER_SEC, rate);
@@ -298,19 +301,9 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
     slot = epoch % PKT_INFO_SLOTS;
 
-    if (brutal->slots[slot].epoch == epoch)
-    {
-        // Current slot, update
-        brutal->slots[slot].acked += rs->acked_sacked;
-        brutal->slots[slot].losses += rs->losses;
-    }
-    else
-    {
-        // Uninitialized slot or slot expired
-        brutal->slots[slot].epoch = epoch;
-        brutal->slots[slot].acked = rs->acked_sacked;
-        brutal->slots[slot].losses = rs->losses;
-    }
+    advance_slots(brutal, epoch);
+    brutal->slots[slot].acked += rs->acked_sacked;
+    brutal->slots[slot].losses += rs->losses;
 
     brutal_update_rate(sk);
 }
