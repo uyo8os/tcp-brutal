@@ -2,7 +2,7 @@
 
 TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorithm ported to TCP, as a Linux kernel module. Information about Brutal itself can be found in the [Hysteria documentation](https://hysteria.network/docs/advanced/Full-Server-Config/#bandwidth-behavior-explained).
 
-As an official subproject of Hysteria, TCP Brutal is actively maintained to be in sync with the Brutal implementation in Hysteria.
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) is an experimental fork of TCP Brutal 2.0.2. See [test results](bench/README.md). The installer requires a published fork release.
 
 **中文文档：[README.zh.md](README.zh.md)**
 
@@ -15,7 +15,7 @@ https://github.com/user-attachments/assets/26c5ab0d-759b-4499-a891-c533a8b975ce
 ### Install
 
 ```bash
-bash <(curl -fsSL https://tcp.hy2.sh/)
+bash <(curl -fsSL https://raw.githubusercontent.com/uyo8os/tcp-brutal/master/scripts/install_dkms.sh)
 ```
 
 This installs the kernel module through DKMS and the `brutalctl` tool to `/usr/local/bin`. Linux 5.10 or later is required.
@@ -24,7 +24,7 @@ On NixOS with flakes, add the module to your `flake.nix`; it provides `brutalctl
 
 ```nix
 {
-  inputs.tcp-brutal.url = "github:HyNetworks/tcp-brutal";
+  inputs.tcp-brutal.url = "github:uyo8os/tcp-brutal";
   
   outputs = { nixpkgs, tcp-brutal, ... }: {
     nixosConfigurations.myHost = nixpkgs.lib.nixosSystem {

@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /run/netns
+for x in tcp_bbr veth sch_netem; do insmod /$x.ko; done
+cat /proc/sys/net/ipv4/tcp_available_congestion_control
+cases="normal high random burst"
+ackloss=""
+if [ -e /stress ]; then
+    cases="loss10 loss15 loss20 train"
+fi
+for test in $cases; do
+    /bin/ip-full netns add s$test
+    /bin/ip-full netns add r$test
+    /bin/ip-full link add name a type veth peer name b
+    /bin/ip-full link set dev a netns s$test
+    /bin/ip-full link set dev b netns r$test
+    /bin/ip-full -n s$test addr add 10.89.0.1/24 dev a
+    /bin/ip-full -n r$test addr add 10.89.0.2/24 dev b
+    /bin/ip-full -n s$test link set dev a up
+    /bin/ip-full -n r$test link set dev b up
+    /bin/ip-full netns exec s$test /bin/ethtool-full -K a tso off gso off gro off
+    /bin/ip-full netns exec r$test /bin/ethtool-full -K b tso off gso off gro off
+done
+run() {
+    test=$1
+    case $test in
+        normal) d=40; loss="random 1%" ;;
+        high) d=110; loss="random 0%" ;;
+        random) d=100; loss="random 5%" ;;
+        burst) d=100; loss="gemodel 1% 19% 100% 0%" ;;
+        loss10) d=110; loss="random 10%" ;;
+        loss15) d=110; loss="random 15%" ;;
+        loss20) d=110; loss="random 20%" ;;
+        train) d=110; loss="gemodel 1% 9% 100% 0%" ;;
+    esac
+    if [ -e /stress ]; then ackloss="loss random 1% seed $((seed+1))"; fi
+    /bin/ip-full netns exec s$test /bin/tc-full qdisc replace dev a root netem limit 300 delay ${d}ms loss $loss rate 10mbit seed $seed
+    /bin/ip-full netns exec r$test /bin/tc-full qdisc replace dev b root netem limit 300 delay ${d}ms $ackloss
+    /bin/ip-full netns exec s$test /flow $cc >/tmp/s$test &
+    pid=$!
+    sleep 0.3
+    /bin/ip-full netns exec r$test /flow >/tmp/r$test
+    wait $pid
+    echo RESULT $seed $alg $test $(cat /tmp/r$test /tmp/s$test)
+}
+for seed in 101 202 303; do
+    case $seed in
+        101) order="base plus bbr";;
+        202) order="plus bbr base";;
+        303) order="bbr base plus";;
+    esac
+    for alg in $order; do
+        cc=brutal
+        if [ "$alg" = bbr ]; then cc=bbr; else insmod /$alg.ko; fi
+        echo START $seed $alg
+        jobs=""
+        for test in $cases; do
+            run $test &
+            jobs="$jobs $!"
+        done
+        for child in $jobs; do wait "$child"; done
+        if [ "$cc" = brutal ]; then sleep 1; rmmod brutal; fi
+    done
+done
+echo COMPLETE
+poweroff -f

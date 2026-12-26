@@ -19,14 +19,13 @@ SCRIPT_ARGS=("$@")
 
 # Initial URL & command of one-click script (for usage & logging)
 # TODO: change the link to real
-SCRIPT_INITIATOR_URL="https://tcp.hy2.sh"
+SCRIPT_INITIATOR_URL="https://raw.githubusercontent.com/uyo8os/tcp-brutal/master/scripts/install_dkms.sh"
 SCRIPT_INITIATOR_COMMAND="bash <(curl -fsSL $SCRIPT_INITIATOR_URL)"
 
 # URL of GitHub
-REPO_URL="https://github.com/HyNetworks/tcp-brutal"
+REPO_URL="https://github.com/uyo8os/tcp-brutal"
 
-# URL of Hysteria 2 API
-HY2_API_BASE_URL="https://api.hy2.io/v1"
+RELEASE_API="https://api.github.com/repos/uyo8os/tcp-brutal/releases/latest"
 
 # curl command line flags.
 # To using a proxy, please specify ALL_PROXY in the environ variable, such like:
@@ -41,8 +40,6 @@ BRUTALCTL_PATH="/usr/local/bin/brutalctl"
 
 # tcp-brutal v2.0.0 and later require this kernel version or later
 V2_MIN_KERNEL_VERSION="5.10"
-# Last version that supports older kernels
-V1_LAST_VERSION="v1.0.3"
 
 
 ###
@@ -259,7 +256,7 @@ rerun_with_sudo() {
     chmod +x "$_tmp_script"
 
     if has_command curl; then
-      curl -o "$_tmp_script" "$SCRIPT_INITIATOR_URL"
+      curl -fsSL -o "$_tmp_script" "$SCRIPT_INITIATOR_URL"
     elif has_command wget; then
       wget -O "$_tmp_script" "$SCRIPT_INITIATOR_URL"
     else
@@ -500,7 +497,6 @@ check_kernel_version() {
   fi
 
   error "tcp-brutal $_version requires Linux $V2_MIN_KERNEL_VERSION or later, but this system is running $(uname -r)."
-  note "Run '$(script_name) --version $V1_LAST_VERSION' to install the last version that supports this kernel."
   exit 95
 }
 
@@ -796,21 +792,14 @@ get_latest_version() {
     return
   fi
 
-  local _tmpfile=$(mktemp)
-  if ! curl -sS "$HY2_API_BASE_URL/update?cver=installscript&arch=generic&plat=linux&chan=tcp-brutal" -o "$_tmpfile"; then
-    error "Failed to get the latest version from Hysteria 2 API, please check your network and try again."
-    exit 11
+  local _json _tag
+  if ! _json=$(curl -fsSL "$RELEASE_API"); then
+    error "Cannot query $REPO_URL/releases/latest. Check for a published release or use --local." >&2
+    return 11
   fi
-
-  local _latest_version=$(grep -oP '"lver":\s*\K"v.*?"' "$_tmpfile" | head -1)
-  _latest_version=${_latest_version#'"'}
-  _latest_version=${_latest_version%'"'}
-
-  if [[ -n "$_latest_version" ]]; then
-    echo "$_latest_version"
-  fi
-
-  rm -f "$_tmpfile"
+  _tag=$(printf '%s\n' "$_json" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"(v[0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' | head -1)
+  [[ -n "$_tag" ]] || return 11
+  echo "$_tag"
 }
 
 download_dkms_tarball() {
@@ -819,7 +808,7 @@ download_dkms_tarball() {
 
   local _download_url="$REPO_URL/releases/download/$_version/tcp-brutal.dkms.tar.gz"
   echo "Downloading DKMS tarball: $_download_url ..."
-  if ! curl -R -H 'Cache-Control: no-cache' "$_download_url" -o "$_destination"; then
+  if ! curl -fsSL -R -H 'Cache-Control: no-cache' "$_download_url" -o "$_destination"; then
     error "Download failed, please check your network and try again."
     return 11
   fi
@@ -897,7 +886,8 @@ perform_install() {
 
   if [[ -z "$_local_file" && -z "$_version" ]]; then
     echo -n "Checking latest version ... "
-    local _latest_version=$(get_latest_version)
+    local _latest_version
+    _latest_version=$(get_latest_version) || return 11
     if [[ -n "$_latest_version" ]]; then
       echo "$_latest_version"
       _version="$_latest_version"
@@ -1021,7 +1011,8 @@ perform_check() {
   fi
 
   echo -n "Checking latest version ... "
-  local _latest_version=$(get_latest_version)
+  local _latest_version
+  _latest_version=$(get_latest_version) || return 11
   if [[ -n "$_latest_version" ]]; then
     echo "$_latest_version"
   fi

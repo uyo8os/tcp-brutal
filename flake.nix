@@ -31,7 +31,7 @@
         '';
         meta = with pkgs.lib; {
           description = "TCP Brutal congestion control algorithm";
-          homepage = "https://github.com/HyNetworks/tcp-brutal";
+          homepage = "https://github.com/uyo8os/tcp-brutal";
           license = licenses.gpl3Only;
           platforms = platforms.linux;
         };
@@ -48,7 +48,7 @@
         '';
         meta = with pkgs.lib; {
           description = "Manage TCP Brutal destination rules";
-          homepage = "https://github.com/HyNetworks/tcp-brutal";
+          homepage = "https://github.com/uyo8os/tcp-brutal";
           license = licenses.gpl3Only;
           platforms = platforms.linux;
           mainProgram = "brutalctl";

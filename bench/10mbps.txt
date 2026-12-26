@@ -1,0 +1,72 @@
+RESULT 101 base burst bytes=12150512 mbps=8.1003 version=20002 retrans=478 sent=13647744 rtt_us=224140
+RESULT 101 base high bytes=12919392 mbps=8.6129 version=20002 retrans=0 sent=13226368 rtt_us=240054
+RESULT 101 base loss10 bytes=11469696 mbps=7.6465 version=20002 retrans=872 sent=13818352 rtt_us=266206
+RESULT 101 base loss15 bytes=11755088 mbps=7.8367 version=20002 retrans=1509 sent=14797112 rtt_us=227508
+RESULT 101 base loss20 bytes=11722080 mbps=7.8147 version=20002 retrans=2211 sent=16302624 rtt_us=292903
+RESULT 101 base normal bytes=12735344 mbps=8.4902 version=20002 retrans=95 sent=13014808 rtt_us=95189
+RESULT 101 base random bytes=12491184 mbps=8.3275 version=20002 retrans=428 sent=13710400 rtt_us=219022
+RESULT 101 base train bytes=12707984 mbps=8.4720 version=20002 retrans=998 sent=14832352 rtt_us=257011
+RESULT 101 bbr burst bytes=11507632 mbps=7.6718 retrans=454 sent=12822040 rtt_us=248436
+RESULT 101 bbr high bytes=12367368 mbps=8.2449 retrans=0 sent=12871272 rtt_us=232500
+RESULT 101 bbr loss10 bytes=9688744 mbps=6.4592 retrans=737 sent=11251136 rtt_us=224769
+RESULT 101 bbr loss15 bytes=9387088 mbps=6.2581 retrans=1209 sent=11826968 rtt_us=224797
+RESULT 101 bbr loss20 bytes=4597208 mbps=3.0648 retrans=793 sent=6072720 rtt_us=225963
+RESULT 101 bbr normal bytes=13369384 mbps=8.9129 retrans=98 sent=13742968 rtt_us=85772
+RESULT 101 bbr random bytes=10965192 mbps=7.3101 retrans=390 sent=12401608 rtt_us=206574
+RESULT 101 bbr train bytes=11288608 mbps=7.5257 retrans=877 sent=13208656 rtt_us=225109
+RESULT 101 plus burst bytes=12719568 mbps=8.4797 version=20003 retrans=504 sent=15960192 rtt_us=728700
+RESULT 101 plus high bytes=13640496 mbps=9.0937 version=20003 retrans=0 sent=14361600 rtt_us=584655
+RESULT 101 plus loss10 bytes=12113968 mbps=8.0760 version=20003 retrans=988 sent=15913520 rtt_us=649195
+RESULT 101 plus loss15 bytes=12777496 mbps=8.5183 version=20003 retrans=1636 sent=16381976 rtt_us=339506
+RESULT 101 plus loss20 bytes=11837712 mbps=7.8918 version=20003 retrans=2106 sent=15866048 rtt_us=274683
+RESULT 101 plus normal bytes=13714192 mbps=9.1428 version=20003 retrans=104 sent=14910240 rtt_us=424222
+RESULT 101 plus random bytes=12810640 mbps=8.5404 version=20003 retrans=452 sent=14852320 rtt_us=564292
+RESULT 101 plus train bytes=12948384 mbps=8.6323 version=20003 retrans=1000 sent=15601120 rtt_us=459941
+RESULT 202 base burst bytes=10811536 mbps=7.2077 version=20002 retrans=442 sent=12421712 rtt_us=328698
+RESULT 202 base high bytes=10763736 mbps=7.1758 version=20002 retrans=2 sent=11146008 rtt_us=300933
+RESULT 202 base loss10 bytes=10151784 mbps=6.7679 version=20002 retrans=748 sent=12176088 rtt_us=377566
+RESULT 202 base loss15 bytes=10516512 mbps=7.0110 version=20002 retrans=1359 sent=13747000 rtt_us=341367
+RESULT 202 base loss20 bytes=7632808 mbps=5.0885 version=20002 retrans=1535 sent=11527344 rtt_us=357966
+RESULT 202 base normal bytes=11016384 mbps=7.3443 version=20002 retrans=72 sent=11332048 rtt_us=163638
+RESULT 202 base random bytes=10466136 mbps=6.9774 version=20002 retrans=348 sent=11763544 rtt_us=294862
+RESULT 202 base train bytes=10547568 mbps=7.0317 version=20002 retrans=652 sent=12331504 rtt_us=311621
+RESULT 202 bbr burst bytes=10802080 mbps=7.2014 retrans=431 sent=11964824 rtt_us=205847
+RESULT 202 bbr high bytes=11605720 mbps=7.7371 retrans=0 sent=12102384 rtt_us=226053
+RESULT 202 bbr loss10 bytes=5863712 mbps=3.9091 retrans=411 sent=6922200 rtt_us=251516
+RESULT 202 bbr loss15 bytes=8425136 mbps=5.6168 retrans=1039 sent=10406488 rtt_us=228639
+RESULT 202 bbr loss20 bytes=8923976 mbps=5.9493 retrans=1945 sent=12206592 rtt_us=285909
+RESULT 202 bbr normal bytes=12541128 mbps=8.3608 retrans=88 sent=12807560 rtt_us=101211
+RESULT 202 bbr random bytes=10311576 mbps=6.8744 retrans=335 sent=11323728 rtt_us=231484
+RESULT 202 bbr train bytes=10534200 mbps=7.0228 retrans=604 sent=11614408 rtt_us=228393
+RESULT 202 plus burst bytes=10834272 mbps=7.2228 version=20003 retrans=432 sent=11989776 rtt_us=249393
+RESULT 202 plus high bytes=11126768 mbps=7.4178 version=20003 retrans=0 sent=11419264 rtt_us=230387
+RESULT 202 plus loss10 bytes=9710456 mbps=6.4736 version=20003 retrans=720 sent=11491496 rtt_us=297628
+RESULT 202 plus loss15 bytes=9682960 mbps=6.4553 version=20003 retrans=1274 sent=12920688 rtt_us=286511
+RESULT 202 plus loss20 bytes=8345400 mbps=5.5636 version=20003 retrans=1646 sent=12440344 rtt_us=271014
+RESULT 202 plus normal bytes=11721744 mbps=7.8145 version=20003 retrans=66 sent=11936048 rtt_us=88308
+RESULT 202 plus random bytes=10889144 mbps=7.2594 version=20003 retrans=360 sent=11920120 rtt_us=262835
+RESULT 202 plus train bytes=9939408 mbps=6.6263 version=20003 retrans=617 sent=11762440 rtt_us=326920
+RESULT 303 base burst bytes=13127904 mbps=8.7519 version=20002 retrans=606 sent=15714032 rtt_us=688047
+RESULT 303 base high bytes=13643488 mbps=9.0957 version=20002 retrans=0 sent=14463056 rtt_us=644316
+RESULT 303 base loss10 bytes=12317584 mbps=8.2117 version=20002 retrans=1074 sent=15453952 rtt_us=636356
+RESULT 303 base loss15 bytes=11888976 mbps=7.9260 version=20002 retrans=1674 sent=15459744 rtt_us=323190
+RESULT 303 base loss20 bytes=10904024 mbps=7.2693 version=20002 retrans=2244 sent=15937064 rtt_us=380929
+RESULT 303 base normal bytes=13430384 mbps=8.9536 version=20002 retrans=120 sent=15191152 rtt_us=641418
+RESULT 303 base random bytes=12764640 mbps=8.5098 version=20002 retrans=530 sent=15226240 rtt_us=697216
+RESULT 303 base train bytes=12812336 mbps=8.5416 version=20002 retrans=940 sent=16163008 rtt_us=561342
+RESULT 303 bbr burst bytes=11552144 mbps=7.7014 retrans=510 sent=12536784 rtt_us=204354
+RESULT 303 bbr high bytes=12275360 mbps=8.1836 retrans=0 sent=12596816 rtt_us=224373
+RESULT 303 bbr loss10 bytes=9963688 mbps=6.6425 retrans=844 sent=11872152 rtt_us=224409
+RESULT 303 bbr loss15 bytes=548792 mbps=0.3659 retrans=77 sent=673320 rtt_us=226165
+RESULT 303 bbr loss20 bytes=395304 mbps=0.2635 retrans=91 sent=551688 rtt_us=226278
+RESULT 303 bbr normal bytes=13090864 mbps=8.7272 retrans=115 sent=13500648 rtt_us=87502
+RESULT 303 bbr random bytes=4687360 mbps=3.1249 retrans=201 sent=5256424 rtt_us=204296
+RESULT 303 bbr train bytes=11879392 mbps=7.9196 retrans=823 sent=13554728 rtt_us=224243
+RESULT 303 plus burst bytes=13125104 mbps=8.7501 version=20003 retrans=606 sent=15609872 rtt_us=654122
+RESULT 303 plus high bytes=13640592 mbps=9.0937 version=20003 retrans=0 sent=14512288 rtt_us=692896
+RESULT 303 plus loss10 bytes=12750536 mbps=8.5004 version=20003 retrans=1070 sent=14802648 rtt_us=224338
+RESULT 303 plus loss15 bytes=11518336 mbps=7.6789 version=20003 retrans=1701 sent=15771112 rtt_us=373229
+RESULT 303 plus loss20 bytes=11280512 mbps=7.5203 version=20003 retrans=2361 sent=16848280 rtt_us=449152
+RESULT 303 plus normal bytes=13520160 mbps=9.0134 version=20003 retrans=120 sent=15165088 rtt_us=599268
+RESULT 303 plus random bytes=12759600 mbps=8.5064 version=20003 retrans=532 sent=15212512 rtt_us=706784
+RESULT 303 plus train bytes=12766000 mbps=8.5107 version=20003 retrans=900 sent=15725664 rtt_us=779797

@@ -12,7 +12,7 @@
 
 #define BRUTAL_VERSION_MAJOR 2
 #define BRUTAL_VERSION_MINOR 0
-#define BRUTAL_VERSION_PATCH 2
+#define BRUTAL_VERSION_PATCH 3
 #define BRUTAL_VERSION ((BRUTAL_VERSION_MAJOR << 16) | (BRUTAL_VERSION_MINOR << 8) | BRUTAL_VERSION_PATCH)
 
 #define TCP_BRUTAL_PARAMS 23301  // setsockopt/getsockopt: struct brutal_params
@@ -31,7 +31,7 @@
 
 struct brutal_pkt_info
 {
-    u32 sec;
+    u32 epoch;
     u32 acked;
     u32 losses;
 };
@@ -62,7 +62,7 @@ struct brutal
 {
     u64 rate;
     u32 cwnd_gain;
-    u32 ack_rate;               // percent, from the last rate update
+    u32 ack_rate;               // delivery estimate in parts per thousand
     struct brutal_group *group; // NULL = per-socket rate (v1 behavior)
 
     u64 resv_start_ns;

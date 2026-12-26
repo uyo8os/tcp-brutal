@@ -2,7 +2,7 @@
 
 TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算法在 TCP 上的实现，以 Linux 内核模块的形式提供。关于 Brutal 算法本身的详细说明，请参阅 [Hysteria 文档](https://hysteria.network/zh/docs/advanced/Full-Server-Config/#_6)。
 
-作为 Hysteria 的官方子项目，TCP Brutal 会持续维护，并与 Hysteria 中的 Brutal 实现保持同步。
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) 基于 TCP Brutal 2.0.2 开发，处于实验阶段。详见[测试结果](bench/README.md)。一键安装需要本仓库已发布 Release。
 
 **English: [README.md](README.md)**
 
@@ -15,7 +15,7 @@ https://github.com/user-attachments/assets/ba5f938b-265a-49a5-8b60-ce7efac0c6e2
 ### 安装
 
 ```bash
-bash <(curl -fsSL https://tcp.hy2.sh/)
+bash <(curl -fsSL https://raw.githubusercontent.com/uyo8os/tcp-brutal/master/scripts/install_dkms.sh)
 ```
 
 该脚本会通过 DKMS 安装内核模块，并将 `brutalctl` 工具安装到 `/usr/local/bin`。需要 Linux 5.10 或更高版本。
@@ -24,7 +24,7 @@ bash <(curl -fsSL https://tcp.hy2.sh/)
 
 ```nix
 {
-  inputs.tcp-brutal.url = "github:HyNetworks/tcp-brutal";
+  inputs.tcp-brutal.url = "github:uyo8os/tcp-brutal";
 
   outputs = { nixpkgs, tcp-brutal, ... }: {
     nixosConfigurations.myHost = nixpkgs.lib.nixosSystem {

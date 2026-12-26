@@ -4,7 +4,9 @@
 #include "brutal.h"
 
 #define MIN_PKT_INFO_SAMPLES 50
-#define MIN_ACK_RATE_PERCENT 80
+#define ACK_SCALE 1000U
+#define MIN_ACK_RATE 800U
+#define EPOCH_US (USEC_PER_SEC / 4)
 
 // An unused reserved slot is returned to the group this long after its time
 #define RESV_STALE_NS (20 * NSEC_PER_MSEC)
@@ -16,7 +18,7 @@ static u64 brutal_effective_rate(const struct brutal *brutal)
 {
     u64 rate = brutal->group ? READ_ONCE(brutal->group->rate) : brutal->rate;
 
-    return div_u64(rate * 100, brutal->ack_rate);
+    return div_u64(rate * ACK_SCALE, brutal->ack_rate);
 }
 
 void brutal_update_rate(struct sock *sk)
@@ -24,30 +26,41 @@ void brutal_update_rate(struct sock *sk)
     struct tcp_sock *tp = tcp_sk(sk);
     struct brutal *brutal = inet_csk_ca(sk);
 
-    u32 sec = div_u64(tp->tcp_mstamp, USEC_PER_SEC);
-    u32 min_sec = sec - PKT_INFO_SLOTS;
-    u32 acked = 0, losses = 0;
-    u32 ack_rate; // Scaled by 100 (100=1.00) as kernel doesn't support float
+    u32 epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
+    u32 acked = 0, losses = 0, recent = 0, recent_loss = 0;
+    u32 loss = 0;
     u64 rate, bdp, cwnd;
     u32 cwnd_gain;
 
+    // Keep the v2 socket footprint. Unsigned age also handles epoch wrap.
     for (int i = 0; i < PKT_INFO_SLOTS; i++)
     {
-        if (brutal->slots[i].sec >= min_sec)
+        const struct brutal_pkt_info *slot = &brutal->slots[i];
+        u32 age = epoch - slot->epoch;
+
+        if (age >= PKT_INFO_SLOTS)
+            continue;
+        acked += slot->acked;
+        losses += slot->losses;
+        if (age < 2)
         {
-            acked += brutal->slots[i].acked;
-            losses += brutal->slots[i].losses;
+            recent += slot->acked + slot->losses;
+            recent_loss += slot->losses;
         }
     }
-    if (acked + losses < MIN_PKT_INFO_SAMPLES)
-        ack_rate = 100;
-    else
+    if (acked + losses >= MIN_PKT_INFO_SAMPLES)
     {
-        ack_rate = acked * 100 / (acked + losses);
-        if (ack_rate < MIN_ACK_RATE_PERCENT)
-            ack_rate = MIN_ACK_RATE_PERCENT;
+        loss = div_u64((u64)losses * ACK_SCALE, acked + losses);
+        if (recent >= 32)
+        {
+            u32 fast = div_u64((u64)recent_loss * ACK_SCALE, recent);
+
+            // Respond to bursts quickly without exceeding the v2 1.25x ceiling.
+            if (fast > loss)
+                loss = (loss + 3 * fast) / 4;
+        }
     }
-    brutal->ack_rate = ack_rate;
+    brutal->ack_rate = ACK_SCALE - min(loss, ACK_SCALE - MIN_ACK_RATE);
 
     rate = brutal_effective_rate(brutal);
     cwnd_gain = brutal->group ? READ_ONCE(brutal->group->cwnd_gain) : brutal->cwnd_gain;
@@ -56,6 +69,10 @@ void brutal_update_rate(struct sock *sk)
     // with a microsecond RTT (floored at 1 ms) so short RTTs keep precision
     bdp = mul_u64_u64_div_u64(rate, max_t(u32, tp->srtt_us >> 3, USEC_PER_MSEC), USEC_PER_SEC);
     cwnd = div_u64(bdp * cwnd_gain, 10 * tp->mss_cache);
+
+    // Leave recovery headroom only when the RTT is close to its baseline.
+    if (loss && tcp_min_rtt(tp) != ~0U && (tp->srtt_us >> 3) <= tcp_min_rtt(tp) * 3ULL / 2)
+        cwnd += div_u64(cwnd * min(loss, 100U), 200);
 
     // In a group, cwnd and sk_pacing_rate are sized for the full group rate so
     // that a member can take all of it at any moment; the group clock decides
@@ -184,7 +201,7 @@ static void brutal_init(struct sock *sk)
     memset(brutal, 0, sizeof(*brutal));
     brutal->rate = INIT_PACING_RATE;
     brutal->cwnd_gain = INIT_CWND_GAIN;
-    brutal->ack_rate = 100;
+    brutal->ack_rate = ACK_SCALE;
 
     brutal_apply_rule(sk, brutal);
     if (brutal->group)
@@ -209,16 +226,16 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     struct tcp_sock *tp = tcp_sk(sk);
     struct brutal *brutal = inet_csk_ca(sk);
 
-    u32 sec, slot;
+    u32 epoch, slot;
 
     // Ignore invalid rate samples
     if (rs->delivered < 0 || rs->interval_us <= 0)
         return;
 
-    sec = div_u64(tp->tcp_mstamp, USEC_PER_SEC);
-    slot = sec % PKT_INFO_SLOTS;
+    epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
+    slot = epoch % PKT_INFO_SLOTS;
 
-    if (brutal->slots[slot].sec == sec)
+    if (brutal->slots[slot].epoch == epoch)
     {
         // Current slot, update
         brutal->slots[slot].acked += rs->acked_sacked;
@@ -227,7 +244,7 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     else
     {
         // Uninitialized slot or slot expired
-        brutal->slots[slot].sec = sec;
+        brutal->slots[slot].epoch = epoch;
         brutal->slots[slot].acked = rs->acked_sacked;
         brutal->slots[slot].losses = rs->losses;
     }
