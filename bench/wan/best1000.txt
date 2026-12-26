@@ -1,0 +1,85 @@
+PLAN 1000 1500 next 101 202 303
+net.ipv4.ip_forward = 1
+START new 1000 clean 101
+FLOW new 1000 clean 101 1 bytes=485993688 gap=18629 ver=20004 rtt50=202829 rtt95=205577 retrans=0 sent=486333968 samples=117 wnd=80191488 cwnd=33175
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 19133
+qdisc netem 8001: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 101
+ Sent 544103430 bytes 359405 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR new 1000 clean 101 0
+START new 1000 random 101
+FLOW new 1000 random 101 1 bytes=139198496 gap=470611 ver=20004 rtt50=202399 rtt95=203863 retrans=6614 sent=187373952 samples=109 wnd=52293632 cwnd=33862
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 18760
+qdisc netem 8003: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 101
+ Sent 187291016 bytes 123714 pkt (dropped 6816, overlimits 0 requeues 0)
+REPAIR new 1000 random 101 18
+START new 1000 burst 101
+FLOW new 1000 burst 101 1 bytes=176365744 gap=771617 ver=20004 rtt50=203400 rtt95=205477 retrans=14208 sent=237015832 samples=109 wnd=60567552 cwnd=34037
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 21742
+qdisc netem 8004: root refcnt 3 limit 20000 delay 100ms loss gemodel p 1% r 9% 1-h 100% 1-k 0% rate 1Gbit seed 101
+ Sent 238905546 bytes 157805 pkt (dropped 17023, overlimits 0 requeues 0)
+REPAIR new 1000 burst 101 19
+START new 1000 multi 101
+FLOW new 1000 multi 101 1 bytes=47249688 gap=410665 ver=20004 rtt50=203366 rtt95=207659 retrans=3180 sent=82884896 samples=108 wnd=64339968 cwnd=34009
+FLOW new 1000 multi 101 2 bytes=63670008 gap=441943 ver=20004 rtt50=204002 rtt95=208001 retrans=4105 sent=106028352 samples=107 wnd=58441728 cwnd=33967
+FLOW new 1000 multi 101 3 bytes=119634680 gap=489301 ver=20004 rtt50=204183 rtt95=208962 retrans=4990 sent=148197928 samples=108 wnd=69525504 cwnd=33967
+FLOW new 1000 multi 101 4 bytes=117314064 gap=791196 ver=20004 rtt50=203706 rtt95=208096 retrans=5357 sent=163334096 samples=107 wnd=55750656 cwnd=33967
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 85353
+qdisc netem 8005: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 101
+ Sent 525628298 bytes 347219 pkt (dropped 18639, overlimits 0 requeues 0)
+REPAIR new 1000 multi 101 70
+START new 1000 clean 202
+FLOW new 1000 clean 202 1 bytes=513556368 gap=8403 ver=20004 rtt50=202666 rtt95=204797 retrans=0 sent=513941536 samples=117 wnd=73428992 cwnd=33173
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 18868
+qdisc netem 8006: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 202
+ Sent 583477358 bytes 385403 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR new 1000 clean 202 0
+START new 1000 random 202
+FLOW new 1000 random 202 1 bytes=111132896 gap=418128 ver=20004 rtt50=202546 rtt95=203969 retrans=4506 sent=159984072 samples=109 wnd=69038080 cwnd=33967
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 22069
+qdisc netem 8007: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 202
+ Sent 167449788 bytes 110610 pkt (dropped 5892, overlimits 0 requeues 0)
+REPAIR new 1000 random 202 13
+START new 1000 burst 202
+FLOW new 1000 burst 202 1 bytes=240798176 gap=506215 ver=20004 rtt50=202785 rtt95=204055 retrans=20147 sent=313973432 samples=109 wnd=64585728 cwnd=33967
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 21135
+qdisc netem 8008: root refcnt 3 limit 20000 delay 100ms loss gemodel p 1% r 9% 1-h 100% 1-k 0% rate 1Gbit seed 202
+ Sent 309813144 bytes 204642 pkt (dropped 22513, overlimits 0 requeues 0)
+REPAIR new 1000 burst 202 16
+START new 1000 multi 202
+FLOW new 1000 multi 202 1 bytes=99479048 gap=474637 ver=20004 rtt50=203704 rtt95=205178 retrans=4333 sent=151832800 samples=108 wnd=55971840 cwnd=33967
+FLOW new 1000 multi 202 2 bytes=106435576 gap=425884 ver=20004 rtt50=203746 rtt95=205265 retrans=4931 sent=150810648 samples=110 wnd=59428864 cwnd=33967
+FLOW new 1000 multi 202 3 bytes=100533192 gap=420275 ver=20004 rtt50=203794 rtt95=205298 retrans=4117 sent=139531768 samples=108 wnd=62603264 cwnd=34042
+FLOW new 1000 multi 202 4 bytes=123818264 gap=414876 ver=20004 rtt50=203892 rtt95=205112 retrans=5256 sent=174508192 samples=109 wnd=55357440 cwnd=33967
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 85339
+qdisc netem 8009: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 202
+ Sent 636458742 bytes 420415 pkt (dropped 22222, overlimits 0 requeues 0)
+REPAIR new 1000 multi 202 63
+START new 1000 clean 303
+FLOW new 1000 clean 303 1 bytes=490229088 gap=14713 ver=20004 rtt50=202919 rtt95=204942 retrans=0 sent=492108592 samples=117 wnd=80216064 cwnd=33171
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 19373
+qdisc netem 800a: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 303
+ Sent 569301908 bytes 376042 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR new 1000 clean 303 0
+START new 1000 random 303
+FLOW new 1000 random 303 1 bytes=54146512 gap=611851 ver=20004 rtt50=202248 rtt95=204716 retrans=4014 sent=113815184 samples=109 wnd=54059008 cwnd=33917
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 15701
+qdisc netem 800b: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 303
+ Sent 114322862 bytes 75519 pkt (dropped 4061, overlimits 0 requeues 0)
+REPAIR new 1000 random 303 12
+START new 1000 burst 303
+FLOW new 1000 burst 303 1 bytes=215305376 gap=519718 ver=20004 rtt50=202694 rtt95=203514 retrans=18702 sent=294342848 samples=109 wnd=57475072 cwnd=33897
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 21899
+qdisc netem 800c: root refcnt 3 limit 20000 delay 100ms loss gemodel p 1% r 9% 1-h 100% 1-k 0% rate 1Gbit seed 303
+ Sent 286450194 bytes 189209 pkt (dropped 20742, overlimits 0 requeues 0)
+REPAIR new 1000 burst 303 19
+START new 1000 multi 303
+FLOW new 1000 multi 303 1 bytes=136055528 gap=742625 ver=20004 rtt50=203840 rtt95=207218 retrans=6497 sent=190952728 samples=108 wnd=54181888 cwnd=33967
+FLOW new 1000 multi 303 2 bytes=113471072 gap=632951 ver=20004 rtt50=203629 rtt95=205533 retrans=4913 sent=157592664 samples=108 wnd=60973056 cwnd=34043
+FLOW new 1000 multi 303 3 bytes=84399576 gap=427851 ver=20004 rtt50=203669 rtt95=207454 retrans=4004 sent=124358584 samples=109 wnd=64479232 cwnd=34031
+FLOW new 1000 multi 303 4 bytes=127167568 gap=440690 ver=20004 rtt50=203530 rtt95=205417 retrans=5960 sent=183040232 samples=109 wnd=59441152 cwnd=34032
+TCP: inuse 0 orphan 4 tw 0 alloc 4 mem 84738
+qdisc netem 800d: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 303
+ Sent 675221216 bytes 446012 pkt (dropped 23975, overlimits 0 requeues 0)
+REPAIR new 1000 multi 303 70
+COMPLETE
+[  114.171484] reboot: Power down

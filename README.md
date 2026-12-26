@@ -2,7 +2,7 @@
 
 TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorithm ported to TCP, as a Linux kernel module. Information about Brutal itself can be found in the [Hysteria documentation](https://hysteria.network/docs/advanced/Full-Server-Config/#bandwidth-behavior-explained).
 
-[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) is an experimental fork of TCP Brutal 2.0.2. See [test results](bench/README.md). The installer requires a published fork release.
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) is an experimental fork of TCP Brutal 2.0.2. See the [2.0.4 experiments](bench/WAN.md) and [2.0.3 baseline](bench/README.md). IPv4 retransmission protection is experimental and off by default. The installer requires a published fork release.
 
 **中文文档：[README.zh.md](README.zh.md)**
 

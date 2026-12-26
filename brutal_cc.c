@@ -11,14 +11,18 @@
 // An unused reserved slot is returned to the group this long after its time
 #define RESV_STALE_NS (20 * NSEC_PER_MSEC)
 // Max lag of the group clock behind real time (token bucket depth)
-#define GROUP_MAX_LAG_NS (2 * NSEC_PER_MSEC)
+#define GROUP_MAX_LAG_NS (1 * NSEC_PER_MSEC)
 
 // Configured rate compensated for this socket's loss
 static u64 brutal_effective_rate(const struct brutal *brutal)
 {
     u64 rate = brutal->group ? READ_ONCE(brutal->group->rate) : brutal->rate;
 
-    return div_u64(rate * ACK_SCALE, brutal->ack_rate);
+    // A node budget is shared by data and retransmits. Keep framing
+    // headroom and drain queues without double-counting lost packets.
+    if (!brutal->pressure && brutal->ack_rate < ACK_SCALE)
+        return div_u64(rate * (960 + min_t(u32, ACK_SCALE - brutal->ack_rate, 20)), ACK_SCALE);
+    return div_u64(rate * (96 - brutal->pressure), 100);
 }
 
 void brutal_update_rate(struct sock *sk)
@@ -26,13 +30,14 @@ void brutal_update_rate(struct sock *sk)
     struct tcp_sock *tp = tcp_sk(sk);
     struct brutal *brutal = inet_csk_ca(sk);
 
+    u32 base = tcp_min_rtt(tp), rtt = max_t(u32, tp->srtt_us >> 3, 1000);
     u32 epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
     u32 acked = 0, losses = 0, recent = 0, recent_loss = 0;
     u32 loss = 0;
     u64 rate, bdp, cwnd;
     u32 cwnd_gain;
 
-    // Keep the v2 socket footprint. Unsigned age also handles epoch wrap.
+    // Reuse four buckets. Unsigned age also handles epoch wrap.
     for (int i = 0; i < PKT_INFO_SLOTS; i++)
     {
         const struct brutal_pkt_info *slot = &brutal->slots[i];
@@ -60,25 +65,41 @@ void brutal_update_rate(struct sock *sk)
                 loss = (loss + 3 * fast) / 4;
         }
     }
-    brutal->ack_rate = ACK_SCALE - min(loss, ACK_SCALE - MIN_ACK_RATE);
+    // Do not treat a late ACK as extra available bandwidth. Scale the
+    // queue response by baseline RTT and cap it for route changes.
+    if (base == ~0U || !base)
+        base = rtt;
+    if (rtt > base + max_t(u32, 3000, base / 20))
+        brutal->pressure = min_t(u64, 25, div_u64((u64)(rtt - base) * 55, rtt));
+    else
+        brutal->pressure = 0;
 
+    // Under light loss, reclaim at most two percentage points of headroom.
+    brutal->ack_rate = ACK_SCALE - min(loss, ACK_SCALE - MIN_ACK_RATE);
     rate = brutal_effective_rate(brutal);
     cwnd_gain = brutal->group ? READ_ONCE(brutal->group->cwnd_gain) : brutal->cwnd_gain;
 
     // Packets in flight over one RTT at this rate, times the gain. Done in u64
     // with a microsecond RTT (floored at 1 ms) so short RTTs keep precision
-    bdp = mul_u64_u64_div_u64(rate, max_t(u32, tp->srtt_us >> 3, USEC_PER_MSEC), USEC_PER_SEC);
+    bdp = mul_u64_u64_div_u64(rate, max_t(u32, base, USEC_PER_MSEC), USEC_PER_SEC);
     cwnd = div_u64(bdp * cwnd_gain, 10 * tp->mss_cache);
 
-    // Leave recovery headroom only when the RTT is close to its baseline.
-    if (loss && tcp_min_rtt(tp) != ~0U && (tp->srtt_us >> 3) <= tcp_min_rtt(tp) * 3ULL / 2)
-        cwnd += div_u64(cwnd * min(loss, 100U), 200);
+    // Keep recovery moving when several adjacent segments were lost.
+    // No increase to the shared wire rate. Respect the configured gain.
+    if (!brutal->pressure && loss && brutal->burst)
+        cwnd += min_t(u64, cwnd / 4, brutal->burst);
 
     // In a group, cwnd and sk_pacing_rate are sized for the full group rate so
     // that a member can take all of it at any moment; the group clock decides
     // the actual share.
     tp->snd_cwnd = clamp_t(u64, cwnd, MIN_CWND, min_t(u32, tp->snd_cwnd_clamp, INT_MAX));
 
+    // Socket pacing and the group clock otherwise both wait for the
+    // previous burst. Allow a grouped sender to catch up after a timer
+    // wakeup, but only while RTT remains near the floor. Reservations
+    // still use the original group budget, including retransmitted bytes.
+    if (brutal->group && !brutal->pressure)
+        rate += rate / 2;
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
 }
 
@@ -232,6 +253,16 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     if (rs->delivered < 0 || rs->interval_us <= 0)
         return;
 
+    // One repair byte per 32 ACKed bytes, capped at two MSS of copies.
+    // Saturate in 64 bits before storing the bounded per-socket state.
+    brutal->credit = min_t(u64, (u64)tp->mss_cache * 64, brutal->credit + (u64)rs->acked_sacked * tp->mss_cache);
+    if (rs->losses >= 2 || tp->lost_out > tp->retrans_out + 1)
+        brutal->burst = min_t(u32, 128, max_t(u32, rs->losses, tp->lost_out));
+    else if (rs->acked_sacked >= brutal->burst)
+        brutal->burst = 0;
+    else
+        brutal->burst -= rs->acked_sacked;
+
     epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
     slot = epoch % PKT_INFO_SLOTS;
 
@@ -289,7 +320,13 @@ static int __init brutal_register(void)
     ret = brutal_rules_init();
     if (ret)
         return ret;
-    ret = tcp_register_congestion_control(&tcp_brutal_ops);
+    ret = brutal_repair_init();
+    if (!ret)
+    {
+        ret = tcp_register_congestion_control(&tcp_brutal_ops);
+        if (ret)
+            brutal_repair_exit();
+    }
     if (ret)
         brutal_rules_exit();
     return ret;
@@ -298,6 +335,7 @@ static int __init brutal_register(void)
 static void __exit brutal_unregister(void)
 {
     tcp_unregister_congestion_control(&tcp_brutal_ops);
+    brutal_repair_exit();
     brutal_rules_exit();
 }
 

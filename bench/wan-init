@@ -1,0 +1,107 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /run/netns
+ipf=/bin/ip-full
+read rate mtu mode seeds </plan
+echo "196608 262144 327680" >/proc/sys/net/ipv4/tcp_mem
+echo PLAN $rate $mtu $mode $seeds
+for x in tcp_bbr veth sch_netem; do insmod /$x.ko; done
+for ns in s m r; do
+    $ipf netns add $ns
+    $ipf netns exec $ns sysctl -w net.ipv4.tcp_rmem="4096 131072 134217728" net.ipv4.tcp_wmem="4096 65536 134217728" >/dev/null
+done
+$ipf netns exec m sysctl -w net.ipv4.ip_forward=1
+$ipf link add name tx type veth peer name left
+$ipf link add name rx type veth peer name right
+setup() {
+    $ipf link set dev $1 netns $2
+    $ipf -n $2 addr add $3/24 dev $1
+    $ipf -n $2 link set dev $1 mtu $mtu up
+    $ipf netns exec $2 /bin/ethtool-full -K $1 tso off gso off gro off >/dev/null
+}
+setup tx s 10.89.0.1
+setup left m 10.89.0.2
+setup right m 10.90.0.2
+setup rx r 10.90.0.1
+$ipf -n s route add default via 10.89.0.2
+$ipf -n r route add default via 10.90.0.2
+mid() { $ipf netns exec m /bin/tc-full "$@"; }
+run() {
+    rate=$1; test=$2; seed=$3; n=1
+    case $test in
+        raw) d=1; loss="random 0%";;
+        clean) d=100; loss="random 0%";;
+        random) d=100; loss="random 5%";;
+        burst) d=100; loss="gemodel 1% 9% 100% 0%";;
+        multi) d=100; loss="random 5%"; n=4;;
+    esac
+    q=$((rate * 30000 / mtu))
+    mid qdisc del dev right root 2>/dev/null || true
+    mid qdisc replace dev right root netem limit $q delay ${d}ms loss $loss rate ${rate}mbit seed $seed
+    mid qdisc replace dev left root netem limit $q delay ${d}ms
+    echo START $alg $rate $test $seed
+    rm -f /tmp/go /tmp/ready*
+    jobs=""
+    for i in $(seq 1 $n); do
+        $ipf netns exec s /flow $cc $i $rate /tmp/readyS$i >/tmp/s$i &
+        jobs="$jobs $!"
+    done
+    sleep 0.1
+    for i in $(seq 1 $n); do
+        $ipf netns exec r /flow recv $i $rate /tmp/readyR$i >/tmp/r$i &
+        jobs="$jobs $!"
+    done
+    for i in $(seq 1 600); do
+        if [ "$(ls /tmp/ready* 2>/dev/null | wc -l)" -eq "$((2*n))" ]; then break; fi
+        sleep 0.02
+    done
+    [ -e /tmp/readyS$n ]
+    /flow > /tmp/go
+    for j in $jobs; do wait $j; done
+    for i in $(seq 1 $n); do
+        echo FLOW $alg $rate $test $seed $i $(cat /tmp/r$i /tmp/s$i)
+    done
+    cat /proc/net/sockstat | grep TCP
+    mid -s qdisc show dev right | head -2
+    if [ -e /sys/module/brutal/parameters/copies ]; then
+        echo REPAIR $alg $rate $test $seed $(cat /sys/module/brutal/parameters/copies)
+    fi
+    sleep 0.3
+}
+for seed in $seeds; do
+    case "$mode:$seed" in
+        paired:404|paired:606|paired:808) order="off base";;
+        paired:*) order="base off";;
+        old:101) order="base first bbr";;
+        old:202) order="first bbr base";;
+        old:303) order="bbr base first";;
+        next:*) order=new;;
+        baseline:*) order="base bbr first";;
+        probe:*) order="bbr base";;
+        ablation:*) order=off;;
+    esac
+    for alg in $order; do
+        cc=brutal
+        case $alg in
+            bbr) cc=bbr;;
+            new) insmod /new.ko redundancy=1;;
+            off) insmod /new.ko;;
+            *) insmod /$alg.ko;;
+        esac
+        if [ "$mode" = paired ]; then
+            run $rate random $seed
+        elif [ "$mode" = probe ]; then
+            run $rate raw $seed
+        else
+            for test in clean random burst multi; do run $rate $test $seed; done
+        fi
+        if [ "$cc" = brutal ]; then sleep 1; rmmod brutal; fi
+    done
+done
+echo COMPLETE
+poweroff -f
