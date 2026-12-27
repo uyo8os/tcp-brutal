@@ -21,6 +21,10 @@ static LIST_HEAD(watches);
 static DEFINE_SPINLOCK(watch_lock);
 static void scan(struct work_struct *work);
 static DECLARE_DELAYED_WORK(watchdog, scan);
+static atomic_t head_stalls = ATOMIC_INIT(0);
+static atomic_t head_copies = ATOMIC_INIT(0);
+static atomic_t rack_skips = ATOMIC_INIT(0);
+static atomic_t watch_skips = ATOMIC_INIT(0);
 static atomic_t probes = ATOMIC_INIT(0);
 static atomic_t stalls = ATOMIC_INIT(0);
 static atomic_t rescues = ATOMIC_INIT(0);
@@ -34,6 +38,10 @@ static int copies_get(char *buf, const struct kernel_param *kp)
 }
 
 static const struct kernel_param_ops stats_ops = {.get = copies_get};
+module_param_cb(head_stalls, &stats_ops, &head_stalls, 0444);
+module_param_cb(head_copies, &stats_ops, &head_copies, 0444);
+module_param_cb(rack_skips, &stats_ops, &rack_skips, 0444);
+module_param_cb(watch_skips, &stats_ops, &watch_skips, 0444);
 module_param_cb(probes, &stats_ops, &probes, 0444);
 module_param_cb(stalls, &stats_ops, &stalls, 0444);
 module_param_cb(rescues, &stats_ops, &rescues, 0444);
@@ -52,7 +60,53 @@ struct repair
     u8 attempts, probes;
     bool waiting, confirmed_once;
     bool stalled;
+    unsigned long una_at, sack_at, next_head;
+    u32 sacked, new_sacks;
+    u8 sack_samples;
+    bool blocked;
 };
+
+// Both callers hold the socket lock. Never carry a previous hole's
+// policy into a new cumulative ACK interval between scanner ticks.
+bool brutal_head_blocked(const struct brutal *ca, const struct tcp_sock *tp)
+{
+    const struct repair *r = ca->watch;
+
+    return r && r->blocked && r->una == tp->snd_una && tp->sacked_out &&
+           time_before(jiffies, r->sack_at + usecs_to_jiffies(clamp_t(u32, tp->srtt_us >> 4, 20000, 250000)));
+}
+
+// delivered includes SACKed packets. Require growth of the SACK scoreboard
+// with a stationary cumulative ACK, on separate scans. Old SACK blocks,
+// repeated duplicate ACKs and a shrinking scoreboard are not progress.
+static void sample_head(struct repair *r, const struct tcp_sock *tp, u32 rtt)
+{
+    u32 sacked = tp->sacked_out;
+
+    if (r->una != tp->snd_una || !sacked)
+    {
+        r->una_at = jiffies;
+        r->new_sacks = 0;
+        r->sack_samples = 0;
+        r->blocked = false;
+    }
+    else if (sacked > r->sacked && tp->delivered != r->delivered)
+    {
+        u32 delta = min_t(u32, sacked - r->sacked, tp->delivered - r->delivered);
+
+        r->sack_at = jiffies;
+        r->new_sacks += min_t(u32, 8 - r->new_sacks, delta);
+        if (r->sack_samples < 2)
+            r->sack_samples++;
+        if (!r->blocked && r->sack_samples == 2 && r->new_sacks >= 8 &&
+            time_after_eq(jiffies, r->una_at + usecs_to_jiffies(rtt * 3 / 4)))
+        {
+            r->blocked = true;
+            atomic_inc(&head_stalls);
+        }
+    }
+    r->sacked = sacked;
+}
 
 static bool congested(const struct tcp_sock *tp)
 {
@@ -112,6 +166,10 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     int status;
     bool timeout = inet_csk(sk)->icsk_retransmits != 0;
 
+    bool hol;
+
+    sample_head(r, tp, rtt);
+    hol = !timeout && brutal_head_blocked(ca, tp);
     if (r->una != tp->snd_una || r->delivered != tp->delivered)
     {
         if (r->una != tp->snd_una)
@@ -139,7 +197,7 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         return;
     if (r->seq != tp->snd_una || time_after(jiffies, r->expiry))
         goto discard;
-    if (!r->stalled || time_before(jiffies, r->due))
+    if ((!r->stalled && !hol) || time_before(jiffies, r->due))
         return;
 
     head = tcp_rtx_queue_head(sk);
@@ -152,6 +210,17 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         goto discard;
     if (!timeout && (!tp->sacked_out || tp->snd_nxt - tp->snd_una < tp->snd_wnd / 2))
         goto discard;
+
+    // A single data copy at most per SACK-active hole. Do not race
+    // RACK when it has already seen a later transmission.
+    if (hol && (r->attempts || time_before(jiffies, r->next_head)))
+        goto discard;
+    if (hol && (tp->rack.mstamp >= r->sent_us || tp->rack.reo_wnd_steps > 1 ||
+                tp->rack.dsack_seen || tp->dsack_dups != r->dsack))
+    {
+        atomic_inc(&rack_skips);
+        goto discard;
+    }
 
     // Distinguish silence from a peer that still reports the same gap.
     // Leave the native RTO schedule intact even if the reverse path is down.
@@ -200,6 +269,11 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     if (net_xmit_eval(status) == 0)
     {
         atomic_inc(&copies);
+        if (hol)
+        {
+            r->next_head = jiffies + usecs_to_jiffies(8 * rtt);
+            atomic_inc(&head_copies);
+        }
         if (timeout)
             atomic_inc(&rescues);
     }
@@ -266,6 +340,8 @@ static struct repair *track(struct sock *sk, struct brutal *ca, struct tcp_sock 
     r->una = tp->snd_una;
     r->delivered = tp->delivered;
     r->last_dsack = tp->dsack_dups;
+    r->sacked = tp->sacked_out;
+    r->una_at = r->sack_at = r->next_head = jiffies;
     r->progress = r->cooldown = jiffies;
     ca->watch = r;
     spin_lock_bh(&watch_lock);
@@ -274,6 +350,7 @@ static struct repair *track(struct sock *sk, struct brutal *ca, struct tcp_sock 
     spin_unlock_bh(&watch_lock);
     return r;
 skip:
+    atomic_inc(&watch_skips);
     atomic_dec(&pending);
     return NULL;
 }
@@ -330,6 +407,11 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         u32 rtt = max_t(u32, tp->srtt_us >> 3, 20000);
         u32 delay = rtt + (r->stalled ? rtt / 8 : rtt / 3);
 
+        // Shorten only a known SACK-active hole's initial wait. The
+        // scanner still checks elapsed time, current head and RACK.
+        if (brutal_head_blocked(ca, tp) && !inet_csk(sk)->icsk_retransmits &&
+            inet_csk(sk)->icsk_ca_state != TCP_CA_Loss)
+            delay = rtt + max_t(u32, 5000, rtt / 12);
         r->confirmed_once = false;
         r->waiting = false;
         r->seq = seq;
@@ -387,6 +469,11 @@ void brutal_repair_exit(void)
     }
 }
 #else
+bool brutal_head_blocked(const struct brutal *ca, const struct tcp_sock *tp)
+{
+    return false;
+}
+
 int brutal_repair_init(void)
 {
     return redundancy ? -EOPNOTSUPP : 0;

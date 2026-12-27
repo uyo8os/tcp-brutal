@@ -12,7 +12,7 @@
 
 #define BRUTAL_VERSION_MAJOR 2
 #define BRUTAL_VERSION_MINOR 0
-#define BRUTAL_VERSION_PATCH 8
+#define BRUTAL_VERSION_PATCH 9
 #define BRUTAL_VERSION ((BRUTAL_VERSION_MAJOR << 16) | (BRUTAL_VERSION_MINOR << 8) | BRUTAL_VERSION_PATCH)
 
 #define TCP_BRUTAL_PARAMS 23301  // setsockopt/getsockopt: struct brutal_params
@@ -87,6 +87,7 @@ struct brutal_params
 
 #define BRUTAL_PARAMS_V1_SIZE offsetof(struct brutal_params, group_id)
 
+bool brutal_head_blocked(const struct brutal *ca, const struct tcp_sock *tp);
 int brutal_repair_init(void);
 void brutal_repair_exit(void);
 

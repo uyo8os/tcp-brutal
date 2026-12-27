@@ -113,7 +113,15 @@ void brutal_update_rate(struct sock *sk)
     // wakeup, but only while RTT remains near the floor. Reservations
     // still use the original group budget, including retransmitted bytes.
     if (brutal->group && !brutal->pressure)
-        rate += rate / 2;
+    {
+        // Reduce only the catch-up allowance while a stationary head
+        // accumulates SACKs. Leave native retransmission pacing intact.
+        if (brutal->watch && tp->lost_out <= tp->retrans_out &&
+            tp->snd_nxt - tp->snd_una >= tp->snd_wnd / 2 && brutal_head_blocked(brutal, tp))
+            rate += rate / 8;
+        else
+            rate += rate / 2;
+    }
     // Spread the last fraction of a closing window across the expected
     // feedback interval. Count all outstanding sequence space, including
     // bytes still in flight. Never throttle a pending kernel retransmit.

@@ -4,7 +4,7 @@ set -euo pipefail
 : "${PLUS:?}" "${KERNEL_DIR:?}"
 export KERNEL_DIR
 mkdir confirm
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} confirm/
+git -C "$PLUS" archive 993948180a553cb4b3f42b9a16121fd680db0e93 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C confirm
 sed -i 's/\r$//' confirm/*
 (cd confirm; make -j4)
 cp confirm/brutal.ko guest/confirm.ko

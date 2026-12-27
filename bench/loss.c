@@ -100,6 +100,10 @@ int main(int argc, char **argv)
     uint64_t frozen = 0, last_change = start;
     uint32_t delivered = 0;
 #endif
+#ifdef TRACK_DUAL
+    uint64_t bins[MEASURE_S] = {0}, head_start = start, cumulative = 0, sack_span = 0;
+    unsigned halfsec = 0, longsec = 0;
+#endif
     struct tcp_info before = {0};
     struct pollfd p = {.fd = fd, .events = tx ? POLLOUT : POLLIN};
     // Keep sending through the receiver's deadline.
@@ -111,6 +115,15 @@ int main(int argc, char **argv)
         if (tx && t >= next && n < SAMPLE_LIMIT) {
             struct tcp_info info = sample(fd);
             if (!n) before = info;
+#ifdef TRACK_DUAL
+            if (!n || info.tcpi_bytes_acked != cumulative) {
+                cumulative = info.tcpi_bytes_acked;
+                head_start = t;
+            } else if (info.tcpi_sacked && info.tcpi_delivered != delivered &&
+                       t - head_start > sack_span) {
+                sack_span = t - head_start;
+            }
+#endif
 #ifdef TRACK_TIMER
             if (info.tcpi_last_ack_recv > ack_age) ack_age = info.tcpi_last_ack_recv;
             if (info.tcpi_backoff > backoff) backoff = info.tcpi_backoff;
@@ -135,6 +148,13 @@ int main(int argc, char **argv)
         if (t < start || t >= end) continue;
         if (t - last >= 200000) { pauses++; stalled += t - last; }
         if (t - last > gap) gap = t - last;
+#ifdef TRACK_DUAL
+        if (!tx) {
+            bins[(t - start) / 1000000] += len;
+            halfsec += t - last >= 500000;
+            longsec += t - last >= 1000000;
+        }
+#endif
         last = t;
         count += len;
     }
@@ -143,7 +163,10 @@ int main(int argc, char **argv)
     if (tx) {
         struct tcp_info a = sample(fd);
         if (!n) return 5;
-        #ifdef TRACK_TIMER
+#ifdef TRACK_DUAL
+        printf("sack_span=%llu ", (unsigned long long)sack_span);
+#endif
+#ifdef TRACK_TIMER
         printf("ack_ms=%u backoff=%u frozen_us=%llu ", ack_age, backoff, (unsigned long long)frozen);
 #endif
 #ifdef TRACK_REORDER
@@ -159,6 +182,13 @@ int main(int argc, char **argv)
                ver, rtt[n/2], rtt[n*95/100], a.tcpi_total_retrans - before.tcpi_total_retrans,
                (unsigned long long)(a.tcpi_bytes_sent - before.tcpi_bytes_sent), n, a.tcpi_snd_wnd, a.tcpi_snd_cwnd);
     } else {
+#ifdef TRACK_DUAL
+        printf("halfsec=%u longsec=%u bins=", halfsec + (end - last >= 500000),
+               longsec + (end - last >= 1000000));
+        for (int i = 0; i < MEASURE_S; i++)
+            printf("%s%llu", i ? "," : "", (unsigned long long)bins[i]);
+        printf(" ");
+#endif
         printf("rb=%d pauses=%u stall_us=%llu ",size,pauses,stalled);
         printf("bytes=%llu gap=%llu\n",(unsigned long long)count,(unsigned long long)gap);
         usleep(150000);
