@@ -18,7 +18,7 @@ TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorit
 
 [v2.0.5 high-BDP experiments](bench/loss/summary.md) · [Method and limitations (Chinese)](bench/LOSS.zh.md)
 
-[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) is an experimental fork of TCP Brutal 2.0.2. See the [2.0.4 experiments](bench/WAN.md) and [2.0.3 baseline](bench/README.md). IPv4 retransmission protection is experimental and off by default. The installer requires a published fork release.
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) is an experimental fork of TCP Brutal 2.0.2. See the [2.0.4 experiments](bench/WAN.md) and [2.0.3 baseline](bench/README.md). IPv4 retransmission protection is experimental and off by default. Online installs verify the SHA256 checksum from the fork release. Use `upgrade --version v2.0.12` or `rollback --version v2.0.12-beta.1` with the installer. Beta releases require an explicit version. See the [release guide (Chinese)](RELEASE.zh.md).
 
 **中文文档：[README.zh.md](README.zh.md)**
 

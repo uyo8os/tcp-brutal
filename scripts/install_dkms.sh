@@ -444,6 +444,17 @@ vercmp_segment() {
 }
 
 vercmp() {
+  # A stable release follows every beta of the same base version.
+  if [[ $1 == *-beta.* || $2 == *-beta.* ]]; then
+    local base_cmp
+    base_cmp=$(vercmp "${1%%-beta.*}" "${2%%-beta.*}")
+    if [[ $base_cmp != 0 ]]; then echo "$base_cmp"
+    elif [[ $1 != *-beta.* ]]; then echo 1
+    elif [[ $2 != *-beta.* ]]; then echo -1
+    else vercmp_segment "${1##*.}" "${2##*.}"
+    fi
+    return
+  fi
   local _lhs=${1#v}
   local _rhs=${2#v}
 
@@ -514,6 +525,10 @@ show_usage_and_exit() {
   echo -e "${tbold}Install tcp-brutal${treset} (the kernel module, and brutalctl to $BRUTALCTL_PATH)"
   echo -e "\t$(script_name) [install] [ -f | -l <file> | --version <version> ]"
   echo -e "Options:"
+  echo -e "\t$(script_name) upgrade [--version vX.Y.Z]"
+  echo -e "\t$(script_name) rollback --version vX.Y.Z"
+  echo -e "\tUse vX.Y.Z-beta.N to explicitly select a prerelease."
+  echo -e "\t--sha256 <digest>\tVerify a local archive against a trusted SHA256."
   echo -e "\t-f, --force\tForce re-install latest or specified version even if it has been installed."
   echo -e "\t-l, --local <file>\tInstall specified DKMS tarball instead of download it."
   echo -e "\t--version <version>\tInstall specified version instead of the latest."
@@ -577,27 +592,9 @@ dkms_get_installed_versions() {
 
 dkms_remove_modules() {
   local _module="$1"
-  local _keep_latest="$2"
-
-  local _versions_to_remove=($(dkms_get_installed_versions "$_module"))
-  if [[ -n "$_keep_latest" ]]; then
-    local _latest=""
-    local _new_versions_to_remove
-    _new_versions_to_remove=()
-    for version in "${_versions_to_remove[@]}"; do
-      local _vercmp="$(vercmp "$version" "$_latest")"
-      if [[ "$_vercmp" -gt 0 ]]; then
-        if [[ -n "$_latest" ]]; then
-          _new_versions_to_remove+=("$_latest")
-        fi
-        _latest="$version"
-      else
-        _new_versions_to_remove+=("$version")
-      fi
-    done
-    _versions_to_remove=("${_new_versions_to_remove[@]}")
-  fi
-
+  local version
+  local -a _versions_to_remove
+  mapfile -t _versions_to_remove < <(dkms_get_installed_versions "$_module")
   for version in "${_versions_to_remove[@]}"; do
     local _dkms_version="${version#v}"
 
@@ -618,38 +615,12 @@ dkms_remove_modules() {
   done
 }
 
-dkms_ldtarball() {
-  local _tarball="$1"
-
-  # dkms variables
-  local PACKAGE_NAME PACKAGE_VERSION MAKE CLEAN
-  local BUILT_MODULE_NAME DEST_MODULE_LOCATION AUTOINSTALL
-
-  local _extractdir="$(mktemp -d)"
-  tar xf "$_tarball" -C "$_extractdir"
-  source "$_extractdir/dkms_source_tree/dkms.conf"
-
-  if [[ -z "$PACKAGE_NAME" || -z "$PACKAGE_VERSION" ]]; then
-    error "Malformed DKMS tarball, PACKAGE_NAME or PACKAGE_VERSION is missing."
-    exit 22
-  fi
-
-  rm -rf "/usr/src/$PACKAGE_NAME-$PACKAGE_VERSION"
-  mkdir -p "/usr/src/$PACKAGE_NAME-$PACKAGE_VERSION"
-  cp -a "$_extractdir/dkms_source_tree/." "/usr/src/$PACKAGE_NAME-$PACKAGE_VERSION/"
-  rm -rf "$_extractdir"
-
-  dkms add "$PACKAGE_NAME/$PACKAGE_VERSION"
-}
-
 dkms_install_tarball() {
-  local _tarball="$1"
-
-  echo "Installing DKMS module from tarball file $_tarball ... "
-  if ! dkms_ldtarball "$_tarball"; then
-    error "Failed to install DKMS tarball, please check above output or try to uninstall first."
-    return 1
-  fi
+  local path="/usr/src/$DKMS_MODULE_NAME-${2#v}"
+  mkdir -p "$path"
+  tar xzf "$1" --strip-components=2 -C "$path"
+  dkms add "$DKMS_MODULE_NAME/${2#v}"
+  dkms install "$DKMS_MODULE_NAME/${2#v}" -k "$(uname -r)"
 }
 
 # brutalctl is a user-space program and needs the C library headers. Unlike
@@ -787,11 +758,6 @@ kmod_unsetup_autoload() {
 ###
 
 get_latest_version() {
-  if [[ -n "$VERSION" ]]; then
-    echo "$VERSION"
-    return
-  fi
-
   local _json _tag
   if ! _json=$(curl -fsSL "$RELEASE_API"); then
     error "Cannot query $REPO_URL/releases/latest. Check for a published release or use --local." >&2
@@ -803,16 +769,32 @@ get_latest_version() {
 }
 
 download_dkms_tarball() {
-  local _version="$1"
-  local _destination="$2"
+  local url="$REPO_URL/releases/download/$1" dest="$2" digest
+  local name=tcp-brutal.dkms.tar.gz
+  curl -fsSL "$url/hashes.txt" -o "$dest.hashes" || return 11
+  # Accept the original build/ prefix too. Never follow paths from the manifest.
+  digest=$(awk '$2=="tcp-brutal.dkms.tar.gz" || $2=="build/tcp-brutal.dkms.tar.gz" {
+    if (NF != 2 || ++n > 1) exit 1
+    print $1
+  } END { if (n != 1) exit 1 }' "$dest.hashes") || return 11
+  [[ $digest =~ ^[[:xdigit:]]{64}$ ]] || return 11
+  curl -fsSL "$url/$name" -o "$dest" || return 11
+  printf '%s  %s\n' "$digest" "$dest" | sha256sum -c - || return 11
+}
 
-  local _download_url="$REPO_URL/releases/download/$_version/tcp-brutal.dkms.tar.gz"
-  echo "Downloading DKMS tarball: $_download_url ..."
-  if ! curl -fsSL -R -H 'Cache-Control: no-cache' "$_download_url" -o "$_destination"; then
-    error "Download failed, please check your network and try again."
-    return 11
-  fi
-  return 0
+archive_version() {
+  local conf version
+  conf=$(tar -xOf "$1" ./dkms_source_tree/dkms.conf) || return 1
+  grep -Fxq 'PACKAGE_NAME="tcp-brutal"' <<< "$conf" || return 1
+  version=$(sed -nE 's/^PACKAGE_VERSION="([^"]+)"$/\1/p' <<< "$conf")
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*|\.r[0-9]+\.[a-f0-9]+)?$ ]] || return 1
+  echo "v$version"
+}
+
+preflight_build() {
+  local dir=$2
+  tar xzf "$1" -C "$dir" || return 1
+  (cd "$dir/dkms_source_tree" && make && test -s brutal.ko)
 }
 
 
@@ -820,139 +802,97 @@ download_dkms_tarball() {
 # ENTRY
 ###
 
-perform_install() {
-  local _local_file=""
-  local _user_provided_local_file=""
-  local _version=""
-  local _install_needed=""
-
-  while [[ "$#" -gt '0' ]]; do
+perform_install() (
+  set -e
+  local mode=$1 version="" file="" digest="" force="" installed cmp dir archive actual
+  shift
+  while (( $# )); do
     case "$1" in
-      '--force' | '-f')
-        _install_needed="1"
-        ;;
-      '--local' | '-l')
-        shift
-        if [[ "x$1" == "x--" ]]; then
-          shift
-          _local_file="$1"
-        elif has_prefix "$1" "-"; then
-          _local_file=""
-        else
-          _local_file="$1"
-        fi
-        if [[ -z "$_local_file" ]]; then
-          show_argument_error_and_exit "Please specify the local dkms.tar file to install for option '-l' or '--local'."
-        fi
-        _install_needed="1"
-        _user_provided_local_file="1"
-        ;;
-      '--version')
-        shift
-        if [[ "x$1" == "x--" ]]; then
-          shift
-          _version="$1"
-        elif has_prefix "$1" "-"; then
-          _version=""
-        else
-          _version="$1"
-        fi
-        if [[ -z "$_version" ]]; then
-          show_argument_error_and_exit "Please specify the version for option '--version'."
-        fi
-        ;;
-      *)
-        show_argument_error_and_exit "Unrecognized option '$1' for subcommand 'install'."
-        ;;
+      -f|--force) force=1 ;;
+      -l|--local|--version|--sha256)
+        [[ -n $2 && $2 != -* ]] || show_argument_error_and_exit "Missing value for $1"
+        case "$1" in
+          -l|--local) file=$2 ;;
+          --version) version=$2 ;;
+          --sha256) digest=$2 ;;
+        esac
+        shift ;;
+      *) show_argument_error_and_exit "Unknown argument $1" ;;
     esac
     shift
   done
-
-  if [[ -n "$_local_file" && -n "$_version" ]]; then
-    show_argument_error_and_exit "'--version' and '--local' cannot be used together."
+  if [[ -n $file && ( -n $version || $mode != install ) || -n $digest && -z $file ]]; then
+    show_argument_error_and_exit "Use install --local FILE [--sha256 HASH] separately."
+  fi
+  if [[ $mode == rollback && -z $version ]]; then
+    show_argument_error_and_exit "rollback requires --version vX.Y.Z"
   fi
 
-  # check installed version
-  echo "Cleaning old installations ... "
-  dkms_remove_modules "$DKMS_MODULE_NAME" "1"
+  installed=$(dkms_get_installed_versions "$DKMS_MODULE_NAME")
+  if [[ $installed == *$'\n'* ]]; then
+    error "Multiple DKMS versions found. Resolve them before switching."
+    return 1
+  fi
+  if [[ $mode != install && -z $installed ]]; then
+    error "No installed version found. Use install first."
+    return 1
+  fi
 
-  echo -n "Checking installed version ... "
-  local _installed_version="$(dkms_get_installed_versions "$DKMS_MODULE_NAME" | head -1)"
-  if [[ -n "$_installed_version" ]]; then
-    echo "$_installed_version"
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  archive="$dir/package.tar.gz"
+  if [[ -n $file ]]; then
+    cp -- "$file" "$archive"
+    if [[ -n $digest ]]; then
+      [[ $digest =~ ^[[:xdigit:]]{64}$ ]] || return 11
+      printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+    else
+      warning "Local package without --sha256. Only use trusted files."
+    fi
+    version=$(archive_version "$archive")
   else
-    echo "not installed"
-  fi
-
-  if [[ -z "$_local_file" && -z "$_version" ]]; then
-    echo -n "Checking latest version ... "
-    local _latest_version
-    _latest_version=$(get_latest_version) || return 11
-    if [[ -n "$_latest_version" ]]; then
-      echo "$_latest_version"
-      _version="$_latest_version"
+    if [[ -z $version ]]; then
+      version=$(get_latest_version)
     fi
-  fi
-
-  if [[ -z "$_local_file" && -n "$_version" ]]; then
-    check_kernel_version "$_version"
-
-    local _vercmp="$(vercmp "$_installed_version" "$_version")"
-    if [[ "$_vercmp" -lt "0" ]]; then
-      _install_needed="1"
+    [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]] ||
+      show_argument_error_and_exit "Expected vX.Y.Z or vX.Y.Z-beta.N"
+    cmp=$(vercmp "$installed" "$version")
+    if [[ $mode == rollback && $cmp -le 0 || $mode == upgrade && $cmp -gt 0 ]]; then
+      error "Invalid $mode from $installed to $version"
+      return 1
     fi
-    if [[ -n "$_install_needed" ]]; then
-      local _download_destination="$(mktemp).tar.gz"
-      download_dkms_tarball "$_version" "$_download_destination"
-      _local_file="$_download_destination"
+    if [[ $cmp -gt 0 && $mode != rollback ]]; then
+      error "Use rollback --version $version to downgrade $installed."
+      return 1
     fi
+    if [[ $cmp -eq 0 && -z $force ]]; then
+      kmod_load_if_unloaded "$KERNEL_MODULE_NAME"
+      echo "$installed is already installed."
+      return 0
+    fi
+    download_dkms_tarball "$version" "$archive" || {
+      error "Download or SHA256 validation failed for $version."
+      return 11
+    }
+    actual=$(archive_version "$archive")
+    [[ $actual == "$version" ]] || { error "Expected $version, got $actual"; return 11; }
   fi
 
-  if [[ -n "$_install_needed" ]]; then
-    # remove all installed version as DKMS not allowed to overwrite a installed module
-    dkms_remove_modules "$DKMS_MODULE_NAME" ""
-    dkms_install_tarball "$_local_file"
-  fi
-
-  if [[ -z "$_user_provided_local_file" && -n "$_local_file" ]]; then
-    # clean auto downloaded tarball
-    rm -f "$_local_file"
-  fi
-
+  check_kernel_version "$version"
   check_llvm_toolchain
-
-  echo "Rebuilding DKMS modules as needed ... "
-  if ! dkms autoinstall; then
-    warning "Error occurred in 'dkms autoinstall', please check above output."
+  preflight_build "$archive" "$dir"
+  # Keep the installed tree until the new package compiles and the module is idle.
+  kmod_unload_if_loaded "$KERNEL_MODULE_NAME"
+  if [[ -n $installed ]]; then
+    dkms_remove_modules "$DKMS_MODULE_NAME"
+    [[ -z $(dkms_get_installed_versions "$DKMS_MODULE_NAME") ]] || return 1
   fi
-
+  dkms_install_tarball "$archive" "$version"
+  kmod_load_if_unloaded "$KERNEL_MODULE_NAME"
   brutalctl_install
-
   kmod_setup_autoload "$KERNEL_MODULE_NAME"
-
-  if [[ -z "$_install_needed" ]]; then
-    if ! kmod_load_if_unloaded "$KERNEL_MODULE_NAME"; then
-      warning "tcp-brutal is installed but failed to load."
-    fi
-
-    echo "${tbold}There is nothing to do today.${treset}"
-    exit 0
-  fi
-
-  if ! kmod_unload_if_loaded "$KERNEL_MODULE_NAME"; then
-    warning "tcp-brutal is successfully update, but occupied by other process, please reboot your server to active the latest change."
-    exit 0
-  fi
-
-  if ! kmod_load_if_unloaded "$KERNEL_MODULE_NAME"; then
-    error "tcp-brutal is successfully installed, but failed to load, this might cause by mismatched linux-headers."
-    error "If you update your system recently, reboot the system might solve this."
-    exit 2
-  fi
-
-  echo
-  echo -e "${tbold}Congratulation! tcp-brutal $_version has been successfully installed and loaded on your server.${treset}"
-}
+  echo "Installed and loaded tcp-brutal $version."
+)
 
 perform_uninstall() {
   while [[ "$#" -gt '0' ]]; do
@@ -966,7 +906,7 @@ perform_uninstall() {
 
   kmod_unsetup_autoload "$KERNEL_MODULE_NAME"
 
-  dkms_remove_modules "$DKMS_MODULE_NAME" ""
+  dkms_remove_modules "$DKMS_MODULE_NAME"
 
   brutalctl_uninstall
 
@@ -1052,8 +992,7 @@ main() {
   check_environment
 
   case "$1" in
-    "install")
-      shift
+    install|upgrade|rollback)
       perform_install "$@"
       ;;
     "uninstall" | "remove")
@@ -1074,7 +1013,7 @@ main() {
       ;;
     *)
       # default action
-      perform_install "$@"
+      perform_install install "$@"
       ;;
   esac
 }

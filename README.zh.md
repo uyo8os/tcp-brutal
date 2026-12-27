@@ -18,7 +18,7 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 
 [v2.0.5 千兆丢包与停顿复测](bench/LOSS.zh.md) · [各组原始统计](bench/loss/summary.md)
 
-[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) 基于 TCP Brutal 2.0.2 开发，处于实验阶段。详见 [2.0.4 弱网测试](bench/WAN.zh.md)和 [2.0.3 基线](bench/README.md)。IPv4 选择性重发处于实验阶段，默认关闭。一键安装需要本仓库已发布 Release。
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) 基于 TCP Brutal 2.0.2 开发，处于实验阶段。详见 [2.0.4 弱网测试](bench/WAN.zh.md)和 [2.0.3 基线](bench/README.md)。IPv4 选择性重发处于实验阶段，默认关闭。在线安装默认使用正式版并校验 SHA256。Beta 需要明确指定版本，详见[手动发布、升级和回滚](RELEASE.zh.md)。
 
 **English: [README.md](README.md)**
 

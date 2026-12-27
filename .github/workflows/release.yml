@@ -1,43 +1,118 @@
-name: "Build release"
-
+name: Build release
 on:
   push:
-    tags:
-      - v*.*.*
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag matching brutal.h, e.g. v2.0.12-beta.1 or v2.0.12'
+        type: string
+        required: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build
+  package:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     runs-on: ubuntu-latest
-
+    outputs:
+      tag: ${{ steps.build.outputs.tag }}
+      beta: ${{ steps.build.outputs.beta }}
+      commit: ${{ steps.build.outputs.commit }}
     steps:
-      - name: Check out
-        uses: actions/checkout@v4
-
-      - name: Check that the tag matches the version in brutal.h
-        run: |
-          version=$(./scripts/mkdkmsconf.sh | sed -n 's/^PACKAGE_VERSION="\(.*\)"$/\1/p')
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "brutal.h version is $version but the tag is $GITHUB_REF_NAME"
-            exit 1
-          fi
-
-      - name: Run build script
-        run: |
-          make dkms-tarball
-          mkdir -p build/
-          mv dkms.tar.gz build/tcp-brutal.dkms.tar.gz
-
-      - name: Generate hashes
-        run: |
-          for file in build/*; do
-            sha256sum $file >> build/hashes.txt
-          done
-
-      - name: Upload GitHub
-        uses: softprops/action-gh-release@v1
+      - uses: actions/checkout@v4
         with:
-          files: build/*
+          persist-credentials: false
+      - run: bash bench/check-installer.sh
+      - id: build
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: bash scripts/release-package.sh "$TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dkms
+          path: |
+            build/tcp-brutal.dkms.tar.gz
+            build/hashes.txt
+          if-no-files-found: error
+
+  compatibility:
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            headers: linux-headers-generic
+            series: '5.15'
+          - image: debian:bookworm
+            headers: linux-headers-amd64
+            series: '6.1'
+          - image: debian:trixie
+            headers: linux-headers-amd64
+            series: '6.12'
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkms
+      - name: Compile packaged module and brutalctl
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          HEADERS: ${{ matrix.headers }}
+          SERIES: ${{ matrix.series }}
+        run: |
+          set -euo pipefail
+          sha256sum -c hashes.txt
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential "$HEADERS"
+          if [[ "$SERIES" == 6.12 ]]; then apt-get install -y pahole; fi
+          tar xzf tcp-brutal.dkms.tar.gz
+          cd dkms_source_tree
+          dirs=(/lib/modules/"$SERIES".*/build)
+          test -d "${dirs[0]}"
+          for dir in "${dirs[@]}"; do
+            make KERNEL_DIR="$dir" -j2
+            test -s brutal.ko
+          done
+          cc -O2 -Wall -o brutalctl tools/brutalctl.c
+
+  publish:
+    needs: [package, compatibility]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkms
+      - name: Publish the tested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.package.outputs.tag }}
+          COMMIT: ${{ needs.package.outputs.commit }}
+          BETA: ${{ needs.package.outputs.beta }}
+        run: |
+          set -euo pipefail
+          sha256sum -c hashes.txt
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[].ref')
+            if ! grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+              gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT"
+            fi
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$COMMIT"
+          flags=()
+          if [[ "$BETA" == true ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" --verify-tag --title "TCP Brutal $TAG" \
+            --generate-notes "${flags[@]}" tcp-brutal.dkms.tar.gz hashes.txt
