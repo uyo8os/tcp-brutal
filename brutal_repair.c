@@ -21,6 +21,11 @@ static LIST_HEAD(watches);
 static DEFINE_SPINLOCK(watch_lock);
 static void scan(struct work_struct *work);
 static DECLARE_DELAYED_WORK(watchdog, scan);
+static atomic_t head_retries = ATOMIC_INIT(0);
+static atomic_t head_acked = ATOMIC_INIT(0);
+static atomic_t head_dsacks = ATOMIC_INIT(0);
+static atomic_t head_deferred = ATOMIC_INIT(0);
+static atomic_t head_replaced = ATOMIC_INIT(0);
 static atomic_t head_stalls = ATOMIC_INIT(0);
 static atomic_t head_copies = ATOMIC_INIT(0);
 static atomic_t rack_skips = ATOMIC_INIT(0);
@@ -38,6 +43,11 @@ static int copies_get(char *buf, const struct kernel_param *kp)
 }
 
 static const struct kernel_param_ops stats_ops = {.get = copies_get};
+module_param_cb(head_retries, &stats_ops, &head_retries, 0444);
+module_param_cb(head_acked, &stats_ops, &head_acked, 0444);
+module_param_cb(head_dsacks, &stats_ops, &head_dsacks, 0444);
+module_param_cb(head_deferred, &stats_ops, &head_deferred, 0444);
+module_param_cb(head_replaced, &stats_ops, &head_replaced, 0444);
 module_param_cb(head_stalls, &stats_ops, &head_stalls, 0444);
 module_param_cb(head_copies, &stats_ops, &head_copies, 0444);
 module_param_cb(rack_skips, &stats_ops, &rack_skips, 0444);
@@ -64,6 +74,9 @@ struct repair
     u32 sacked, new_sacks;
     u8 sack_samples;
     bool blocked;
+    bool feedback, retried;
+    u32 feedback_seq, feedback_dsack;
+    unsigned long feedback_until;
 };
 
 // Both callers hold the socket lock. Never carry a previous hole's
@@ -106,6 +119,14 @@ static void sample_head(struct repair *r, const struct tcp_sock *tp, u32 rtt)
         }
     }
     r->sacked = sacked;
+}
+
+// Only the same SACK-proven hole may bridge the quiet interval before
+// the normal no-delivery watchdog fires. Never extend pacing intervention.
+static bool repair_head(const struct repair *r, const struct tcp_sock *tp, u32 rtt)
+{
+    return r->blocked && r->una == tp->snd_una && tp->sacked_out >= 8 &&
+           time_before(jiffies, r->sack_at + usecs_to_jiffies(rtt + rtt / 4));
 }
 
 static bool congested(const struct tcp_sock *tp)
@@ -165,11 +186,28 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     u32 rtt = clamp_t(u32, tp->srtt_us >> 3, 20000, 500000);
     int status;
     bool timeout = inet_csk(sk)->icsk_retransmits != 0;
-
     bool hol;
 
     sample_head(r, tp, rtt);
-    hol = !timeout && brutal_head_blocked(ca, tp);
+    hol = !timeout && repair_head(r, tp, rtt);
+    if (r->feedback)
+    {
+        // A subsequent ACK is only correlation. The native retry may
+        // have arrived even when the copy was accepted by ip_local_out.
+        if (tp->dsack_dups != r->feedback_dsack)
+        {
+            atomic_inc(&head_dsacks);
+            r->feedback = false;
+        }
+        else if (time_after_eq(jiffies, r->feedback_until))
+            r->feedback = false;
+        else if (after(tp->snd_una, r->feedback_seq))
+        {
+            if (!r->retried)
+                atomic_inc(&head_acked);
+            r->retried = true;
+        }
+    }
     if (r->una != tp->snd_una || r->delivered != tp->delivered)
     {
         if (r->una != tp->snd_una)
@@ -197,6 +235,14 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         return;
     if (r->seq != tp->snd_una || time_after(jiffies, r->expiry))
         goto discard;
+    if (hol && time_before(jiffies, r->due))
+    {
+        // Native retransmission may predate the second SACK sample.
+        // Require at least one full RTT plus margin from actual send.
+        u64 now = div_u64(ktime_get_ns(), NSEC_PER_USEC);
+        if (now >= r->sent_us + rtt + max_t(u32, 10000, rtt / 12))
+            r->due = jiffies;
+    }
     if ((!r->stalled && !hol) || time_before(jiffies, r->due))
         return;
 
@@ -208,13 +254,16 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         tp->rcv_nxt != ntohl(tcp_hdr(skb)->ack_seq) ||
         !skb_dst(skb) || skb_dst(skb) != __sk_dst_get(sk) || READ_ONCE(skb_dst(skb)->obsolete) > 0)
         goto discard;
-    if (!timeout && (!tp->sacked_out || tp->snd_nxt - tp->snd_una < tp->snd_wnd / 2))
+    if (!timeout && (!tp->sacked_out || tp->snd_nxt - tp->snd_una < tp->snd_wnd / (hol ? 4 : 2)))
         goto discard;
 
     // A single data copy at most per SACK-active hole. Do not race
     // RACK when it has already seen a later transmission.
     if (hol && (r->attempts || time_before(jiffies, r->next_head)))
+    {
+        atomic_inc(&head_deferred);
         goto discard;
+    }
     if (hol && (tp->rack.mstamp >= r->sent_us || tp->rack.reo_wnd_steps > 1 ||
                 tp->rack.dsack_seen || tp->dsack_dups != r->dsack))
     {
@@ -272,6 +321,11 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         if (hol)
         {
             r->next_head = jiffies + usecs_to_jiffies(8 * rtt);
+            r->feedback = true;
+            r->retried = false;
+            r->feedback_seq = r->seq;
+            r->feedback_dsack = tp->dsack_dups;
+            r->feedback_until = jiffies + usecs_to_jiffies(2 * rtt);
             atomic_inc(&head_copies);
         }
         if (timeout)
@@ -390,16 +444,26 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     if (!r || skb_is_gso(skb) || len > tp->mss_cache || seq != tp->snd_una || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt) ||
         !tp->srtt_us || (tp->srtt_us >> 3) > 500000)
         return NF_ACCEPT;
+    atomic_inc(&head_retries);
+    if (r->feedback && r->feedback_seq == seq)
+        r->retried = true;
+    // A newer native transmission always supersedes the retained packet,
+    // even when it fails the admission checks below.
+    if (r->copy)
+    {
+        atomic_inc(&head_replaced);
+        kfree_skb(r->copy);
+        r->copy = NULL;
+    }
     if (r->una == seq && r->attempts >= 3)
         return NF_ACCEPT;
     if (tp->bytes_acked - r->acked < (u64)len * 32 && !(r->attempts && r->una == seq))
         return NF_ACCEPT;
     if (!inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss &&
         (congested(tp) || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 || time_before(jiffies, r->cooldown) ||
-         !tp->sacked_out || !tp->lost_out || tp->snd_nxt - seq < tp->snd_wnd / 2))
+         !tp->sacked_out || !tp->lost_out || tp->snd_nxt - seq < tp->snd_wnd / 4))
         return NF_ACCEPT;
 
-    kfree_skb(r->copy);
     skb_dst_force(skb);
     r->copy = skb_dst(skb) ? skb_copy(skb, GFP_ATOMIC) : NULL;
     if (r->copy)
@@ -416,7 +480,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         r->waiting = false;
         r->seq = seq;
         r->dsack = tp->dsack_dups;
-        r->sent_us = max_t(u64, tp->tcp_mstamp, div_u64(tp->tcp_wstamp_ns, NSEC_PER_USEC));
+        r->sent_us = max_t(u64, tp->tcp_mstamp, tcp_skb_timestamp_us(skb));
         r->due = jiffies + usecs_to_jiffies(delay);
         r->expiry = r->due + (inet_csk(sk)->icsk_ca_state == TCP_CA_Loss ||
                                       inet_csk(sk)->icsk_retransmits

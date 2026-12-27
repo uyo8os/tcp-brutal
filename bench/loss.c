@@ -91,6 +91,9 @@ int main(int argc, char **argv)
     }
     while (now() < go) usleep(500);
     uint64_t start = go + WARM_S * 1000000ULL, end = start + MEASURE_S * 1000000ULL;
+#ifdef TRACK_GAP
+    uint64_t gap_at = start;
+#endif
     uint64_t count = 0, last = start, gap = 0, next = start;
     uint32_t rtt[SAMPLE_LIMIT], n = 0;
     unsigned long long stalled = 0;
@@ -147,6 +150,9 @@ int main(int argc, char **argv)
         t = now();
         if (t < start || t >= end) continue;
         if (t - last >= 200000) { pauses++; stalled += t - last; }
+#ifdef TRACK_GAP
+        if (t - last > gap) gap_at = last;
+#endif
         if (t - last > gap) gap = t - last;
 #ifdef TRACK_DUAL
         if (!tx) {
@@ -159,6 +165,10 @@ int main(int argc, char **argv)
         count += len;
     }
     if (end - last >= 200000) { pauses++; stalled += end - last; }
+#ifdef TRACK_GAP
+    if (end - last > gap) gap_at = last;
+    if (!tx) printf("gap_at=%llu start=%llu ", (unsigned long long)gap_at, (unsigned long long)start);
+#endif
     if (end - last > gap) gap = end - last;
     if (tx) {
         struct tcp_info a = sample(fd);
