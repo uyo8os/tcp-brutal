@@ -166,7 +166,12 @@ V10.update(tenth="2000c",adaptive="2000c")
 V10_STATS = dict(STATS,BUDGET="sparse_skips backoff_skips early_acks retreats relaxations")
 
 
-def read(path, mode, profile, tenth=False):
+V11 = {k:v for k,v in V10.items() if k not in ("sixth", "tenth")}
+V11.update(eleventh="2000d", urgent="2000d")
+
+
+def read(path, mode, profile, tenth=False, urgent=False):
+    tenth = tenth or urgent
     versions = V10 if tenth else VERSIONS
     stats = V10_STATS if tenth else STATS
     seconds = 60 if profile in ("long","hold","triple") else 40
@@ -188,6 +193,18 @@ def read(path, mode, profile, tenth=False):
                 seeds,ccs=[8011,8231,8363],["rescue","adaptive"]
             elif profile in ("double","three"):
                 seeds,ccs=seeds[:3],["adaptive","rescue","tenth"]
+    if urgent:
+        versions = V11
+        stats = dict(V10_STATS, URGENT="emergencies")
+        n = 32 if mode=="multi" else 1
+        seconds = 90 if profile in ("long","extra","hold","triple") else 60
+        seeds,ccs = [9001,9137,9277],list(versions)
+        if profile=="long":
+            seeds,ccs = [9413,9539],["rescue","adaptive","urgent"]
+        if profile=="extra":
+            seeds,ccs = [9767,9871,9949],["rescue","adaptive","urgent"]
+        if profile in ("hold","triple"):
+            seeds,ccs = HOLD[:6],["urgent"]
     text = path.read_text()
     lines = text.splitlines()
     if tenth:
@@ -264,17 +281,19 @@ def read(path, mode, profile, tenth=False):
         check(all(k in t for k in ("s", "r", "qdisc")), tag)
         check(len(t["FLOW"]) == len(t["TRACE"]) == n, tag)
         for k, start in (("REPAIR","off"), ("ARMED","fourth"), ("TIMER","sixth"), ("DUAL","seventh"), ("DETAIL","defer")):
+            if urgent and start=="sixth": start="timer"
             if list(versions).index(cc) >= list(versions).index(start):
                 check(k in t, (tag,k))
-        check(("BUDGET" in t)==(cc in ("tenth","adaptive")),tag)
+        check(("BUDGET" in t)==(cc in ("tenth","adaptive","urgent","eleventh")),tag)
+        check(("URGENT" in t)==(cc in ("urgent","eleventh")),tag)
         counters = {k: 0 for col in stats.values() for k in col.split()}
         for k in stats:
             counters.update(t.get(k, {}))
         c = counters
-        check(not c["watch_skip"] and c["sent_head"] <= c["blocked"], tag)
+        check(not c["watch_skip"] and c.get("emergencies",0) <= c["sent_head"] <= c["blocked"] + c.get("emergencies",0),tag)
         check(c["rescue"] + c["sent_head"] <= c["copies"] <= c["armed"], tag)
         check(max(c["ack_after"], c["dsack_after"]) <= c["sent_head"], tag)
-        check(cc in ("timer","defer","rescue","adaptive") or not any(c.values()), tag)
+        check(cc in ("timer","defer","rescue","adaptive","urgent") or not any(c.values()), tag)
         flows = []
         for i,d in t["FLOW"].items():
             r = t["TRACE"][i]
@@ -310,19 +329,22 @@ def write_csv(path, rows):
         w.writerows([{k: round(v,4) if isinstance(v,float) else v for k,v in r.items()} for r in rows])
 
 
-def report(root, tenth=False):
+def report(root, tenth=False, urgent=False):
+    tenth = tenth or urgent
     alg="adaptive" if tenth else "rescue"
     suffix="12.txt" if tenth else "11.txt"
+    if urgent: alg,suffix="urgent","13.txt"
     runs, flows, copies, ranges = [], [], [], []
     notes = ["# Linux TCP, 1000 Mbps, RTT 200 ms, 3 s warm-up", "",
              "Medians for Mbps, CV (%), p10, slowest flow, max gap and stalled time (ms), peak RACK steps.",
              "Counts are totals. Events include warm-up unless filtered for application delivery.",
-             "[Methods and caveats](../BACKOFF.zh.md)" if tenth else "[Methods and caveats](../ARRIVAL.zh.md)"]
+             "[Methods and caveats](../URGENT.zh.md)" if urgent else "[Methods and caveats](../BACKOFF.zh.md)" if tenth else "[Methods and caveats](../ARRIVAL.zh.md)"]
     profiles = ("main","long","double","three") if tenth else ("main","long","double")
+    if urgent: profiles+=("extra",)
     for profile in profiles:
-        for mode in MAIN if profile not in ("double","three") else ("random",):
+        for mode in MAIN if profile not in ("double","three","extra") else ("random",):
             data={}
-            for r,fs,cs,ds in read(root/(("triple" if profile=="three" else profile)+mode+suffix), mode, profile,tenth):
+            for r,fs,cs,ds in read(root/(("triple" if profile=="three" else profile)+mode+suffix), mode, profile,tenth,urgent):
                 runs.append(r)
                 flows.extend(fs)
                 copies.extend(cs)
@@ -331,9 +353,9 @@ def report(root, tenth=False):
             notes += ["", f"## {profile} {mode}, {r['seconds']} s", ""]
             med = "Mbps cv p10 slowest gap stalled peak".split()
             for keys in (med+"halfsec longsec dsack rto".split(),
-                         "native head repeats rises blocked armed copies arrivals duplicate dsack_copy reads_after_copy lost_pairs paired_reads".split() + ("sparse_skips backoff_skips early_acks retreats relaxations".split() if tenth else [])):
+                         "native head repeats rises blocked armed copies arrivals duplicate dsack_copy reads_after_copy lost_pairs paired_reads".split() + ("sparse_skips backoff_skips early_acks retreats relaxations".split() if tenth else []) + (["emergencies"] if urgent else [])):
                 notes.extend(["| cc | "+" | ".join(keys)+" |","|---|"+"---:|"*len(keys)])
-                for cc in (V10 if tenth else VERSIONS):
+                for cc in (V11 if urgent else V10 if tenth else VERSIONS):
                     if cc not in data:
                         continue
                     vals = []
@@ -344,23 +366,23 @@ def report(root, tenth=False):
                 notes.append("")
             notes.extend([f"| {alg} vs | higher Mbps | lower CV | shorter gap | fewer 1 s gaps | fewer DSACK | lower peak |",
                           "|---|---:|---:|---:|---:|---:|---:|"])
-            for cc in ("rescue","defer","tenth","ninth","timer","sixth"):
+            for cc in ("urgent","adaptive","eleventh","rescue","defer","tenth","ninth","timer","sixth"):
                 if cc==alg: continue
                 if cc in data:
                     pairs = [(v,data[cc][s]) for s,v in data[alg].items()]
                     wins = [sum(x[k]>y[k] if k=="Mbps" else x[k]<y[k] for x,y in pairs if x[k] is not None and y[k] is not None)
                             for k in ("Mbps","cv","gap","longsec","dsack","peak")]
                     notes.append(f"| {cc} | "+" | ".join(f"{w}/{len(pairs)}" for w in wins)+" |")
-    check((len(runs),len(flows))==((204,1630) if tenth else (183,1053)),(len(runs),len(flows)))
+    check((len(runs),len(flows))==((237,1725) if urgent else (204,1630) if tenth else (183,1053)),(len(runs),len(flows)))
     churn=(root/("churn"+suffix)).read_text().splitlines()
     check(churn.count("PASS pairs=128 switches=512 verified=64")==10 and churn.count("0")==10
           and churn.count("UNLOADED 10")==1 and "COMPLETE" in churn,"churn")
     decisions=[]
     for profile in ("hold","triple"):
         prefix=("hold2random" if profile=="hold" else "hold3random") if tenth else profile
-        data=[r for batch in read(root/(prefix+suffix),"random",profile,tenth) for r in batch]
+        data=[r for batch in read(root/(prefix+suffix),"random",profile,tenth,urgent) for r in batch]
         decisions.extend(data)
-        notes += ["", f"## Randomized backup withholding, 60 s, {profile}", "",
+        notes += ["", f"## Randomized backup withholding, {90 if urgent else 60} s, {profile}", "",
                   "First matching application read after the decision. Missing matches get 1000 ms in the capped mean.",
                   "", "| group | decisions | missing | read via copy | median ms (matched) | capped mean ms |",
                   "|---|---:|---:|---:|---:|---:|"]
@@ -378,4 +400,4 @@ def report(root, tenth=False):
 
 
 if __name__ == "__main__":
-    report(Path(sys.argv[1]), "--v10" in sys.argv[2:])
+    report(Path(sys.argv[1]), "--v10" in sys.argv[2:], "--v11" in sys.argv[2:])

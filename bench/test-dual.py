@@ -39,6 +39,57 @@ static int head_stalls;
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
 #define clamp_t(t,x,l,h) ((t)(x)<(l)?(l):min_t(t,x,h))
 """
+# Compile the actual admission and timer arbitration block. Queue ownership,
+# IP output, and the final congestion/DSACK checks run in the guest only.
+admission = src[src.index("    hol = !timeout"):src.index("    head = tcp_rtx_queue_head")]
+state += """
+#define max_t(t,a,b) ((t)(a)>(t)(b)?(t)(a):(t)(b))
+#define ktime_get_ns() (jiffies*1000000ULL)
+#define NSEC_PER_USEC 1000
+#define div_u64(a,b) ((a)/(b))
+static int sparse_skips, backoff_skips, rack_skips, accepted;
+static void admit(struct repair *r, struct tcp_sock *tp, bool shared, bool timeout) {
+    bool ordinary, urgent, hol;
+    u32 rtt=200000;
+    struct sock *sk=r->sk;
+""" + admission + """
+    accepted++;
+}
+static void test_emergency(void) {
+    struct sock sk={0};
+    struct tcp_sock tp={.snd_una=12,.sacked_out=32,.snd_wnd=4000,.snd_nxt=1012};
+    struct repair r={.sk=&sk,.una=12,.native_seq=12,.native_count=2,.blocked=true,
+                     .sent_us=200000,.penalty=2,.resume_at=9000,.next_head=4000};
+    jiffies=349;
+    admit(&r,&tp,false,false);
+    assert(!accepted);
+    jiffies=350;
+    admit(&r,&tp,false,false);
+    assert(accepted==1 && r.penalty==2 && r.resume_at==9000);
+    r.next_emergency=600;
+    jiffies=500;
+    admit(&r,&tp,false,false);
+    jiffies=600;
+    admit(&r,&tp,true,false);
+    assert(accepted==1);
+    r.native_count=3;
+    sk.icsk_pending=ICSK_TIME_REO_TIMEOUT;
+    admit(&r,&tp,true,false);
+    sk.icsk_pending=ICSK_TIME_LOSS_PROBE;
+    admit(&r,&tp,true,false);
+    assert(accepted==1 && rack_skips==1);
+    sk.icsk_pending=0;
+    admit(&r,&tp,true,false);
+    assert(accepted==2);
+    tp.sacked_out=31;
+    admit(&r,&tp,false,false);
+    tp.sacked_out=32;
+    tp.snd_una++;
+    admit(&r,&tp,false,false);
+    assert(accepted==2);
+    jiffies=0;
+}
+"""
 test = """
 static void tick(struct repair *r, struct tcp_sock *t, unsigned ms, unsigned n) {
     jiffies += ms;
@@ -50,6 +101,7 @@ static void tick(struct repair *r, struct tcp_sock *t, unsigned ms, unsigned n) 
     r->delivered = t->delivered;
 }
 int main(void) {
+    test_emergency();
     struct tcp_sock h = {.snd_una=UINT_MAX-1, .snd_nxt=498, .snd_wnd=1024, .sacked_out=64};
     struct repair n = {0}, other = {0};
     for (int seq=1;seq<=2;seq++) {
@@ -62,7 +114,15 @@ int main(void) {
     }
     note_native(&n,3,200000);
     assert(clustered(&n) && !clustered(&other));
+    // Unrelated duplicate reports (even with RACK growth) have no
+    // outstanding copy to penalize.
+    h.dsack_dups++;
+    h.rack.reo_wnd_steps=2;
+    update_penalty(&n,&h,200000);
+    assert(!n.penalty && !retreats);
+    h.rack.reo_wnd_steps=1;
     n.feedback=true;
+    n.feedback_until=jiffies+400;
     n.feedback_seq=h.snd_una-1;
     n.early_until=jiffies+150;
     update_penalty(&n,&h,200000);
@@ -73,6 +133,15 @@ int main(void) {
     n.last_dsack=h.dsack_dups;
     jiffies=n.resume_at;
     h.rack.reo_wnd_steps=2;
+    update_penalty(&n,&h,200000);
+    assert(n.penalty==1 && retreats==1);
+    n.penalized=false;
+    n.feedback_until=jiffies+400;
+    n.feedback_dsack=h.dsack_dups;
+    h.dsack_dups++;
+    update_penalty(&n,&h,200000);
+    assert(n.penalty==1);
+    h.rack.reo_wnd_steps=3;
     update_penalty(&n,&h,200000);
     assert(n.penalty==2 && n.resume_at==jiffies+12800);
     jiffies=n.decay_at;
@@ -97,6 +166,11 @@ int main(void) {
     jiffies=ULONG_MAX-10;
     for (int k=0;k<5;k++) {
         h.dsack_dups++;
+        other.feedback=true;
+        other.feedback_seq=h.snd_una-1;
+        other.penalized=false;
+        other.early_until=jiffies+150;
+        other.feedback_until=jiffies+400;
         update_penalty(&other,&h,200000);
         other.last_dsack=h.dsack_dups;
         assert(other.penalty==(k<3?k+1:3));

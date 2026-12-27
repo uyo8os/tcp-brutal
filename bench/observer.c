@@ -12,7 +12,10 @@ struct record {
     u32 rack_seq;
 };
 struct native_event { u64 at, rack; u32 seq, end, steps, dsack, rto; };
-#ifdef OBSERVER_24
+#if defined(OBSERVER_32)
+static struct native_event events[32];
+static struct record flows[32];
+#elif defined(OBSERVER_24)
 static struct native_event events[24];
 static struct record flows[24];
 #else
@@ -91,7 +94,10 @@ static void ack(void *ctx, struct sock *sk, const struct sk_buff *skb)
 static int show(char *buf, const struct kernel_param *kp)
 {
     int n = 0, i;
-#ifdef OBSERVER_24
+#if defined(OBSERVER_32)
+    int start = kp->arg == flows ? 12 : (kp->arg ? 24 : 0);
+    for (i=start; i<ARRAY_SIZE(flows) && i<start+12; i++) {
+#elif defined(OBSERVER_24)
     // Keep each sysfs read below PAGE_SIZE even with 24 full records.
     int start = kp->arg ? 12 : 0;
     for (i=start; i<ARRAY_SIZE(flows) && i<start+12; i++) {
@@ -116,7 +122,10 @@ static int show(char *buf, const struct kernel_param *kp)
 }
 static const struct kernel_param_ops ops = {.get = show};
 module_param_cb(records, &ops, NULL, 0444);
-#ifdef OBSERVER_24
+#ifdef OBSERVER_32
+module_param_cb(last_records, &ops, events, 0444);
+#endif
+#if defined(OBSERVER_24) || defined(OBSERVER_32)
 module_param_cb(tail_records, &ops, flows, 0444);
 #endif
 static void locate(struct tracepoint *t, void *data)

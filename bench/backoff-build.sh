@@ -5,7 +5,7 @@ export KERNEL_DIR
 if [ ! -f guest/confirm.ko ]; then bash "$PLUS/bench/arrival-build.sh"; fi
 mkdir -p ref11 tenth packet24
 git -C "$PLUS" archive 7368fb7 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C ref11
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} tenth/
+git -C "$PLUS" archive 5f062d2 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C tenth
 sed -i 's/\r$//' tenth/{brutal*.c,brutal.h,Makefile}
 for d in ref11 tenth; do (cd "$d"; make -j4); done
 cp ref11/brutal.ko guest/ninth.ko
