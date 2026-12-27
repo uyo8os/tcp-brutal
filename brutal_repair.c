@@ -129,6 +129,15 @@ static bool repair_head(const struct repair *r, const struct tcp_sock *tp, u32 r
            time_before(jiffies, r->sack_at + usecs_to_jiffies(rtt + rtt / 4));
 }
 
+// A REO timer is an explicit decision by RACK to wait for reordering.
+// Never compete with it or with a pending native tail loss probe.
+static bool native_pending(const struct sock *sk)
+{
+    u8 pending_timer = inet_csk(sk)->icsk_pending;
+
+    return pending_timer == ICSK_TIME_REO_TIMEOUT || pending_timer == ICSK_TIME_LOSS_PROBE;
+}
+
 static bool congested(const struct tcp_sock *tp)
 {
     u32 base = tcp_min_rtt(tp);
@@ -194,13 +203,13 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     {
         // A subsequent ACK is only correlation. The native retry may
         // have arrived even when the copy was accepted by ip_local_out.
-        if (tp->dsack_dups != r->feedback_dsack)
+        if (time_after_eq(jiffies, r->feedback_until))
+            r->feedback = false;
+        else if (tp->dsack_dups != r->feedback_dsack)
         {
             atomic_inc(&head_dsacks);
             r->feedback = false;
         }
-        else if (time_after_eq(jiffies, r->feedback_until))
-            r->feedback = false;
         else if (after(tp->snd_una, r->feedback_seq))
         {
             if (!r->retried)
@@ -235,13 +244,23 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         return;
     if (r->seq != tp->snd_una || time_after(jiffies, r->expiry))
         goto discard;
-    if (hol && time_before(jiffies, r->due))
+    if (native_pending(sk))
     {
-        // Native retransmission may predate the second SACK sample.
-        // Require at least one full RTT plus margin from actual send.
+        atomic_inc(&rack_skips);
+        goto discard;
+    }
+    if (hol)
+    {
+        // Shared senders can still have a substantial burst on the wire.
+        // Wait for both a deep hole and a complete native feedback interval.
+        bool shared = ca->group && READ_ONCE(ca->group->members) > 1;
+        u32 age = shared ? 2 * rtt + rtt / 2 : 2 * rtt;
+        u32 margin = max_t(u32, 10000, shared ? rtt / 3 : rtt / 8);
         u64 now = div_u64(ktime_get_ns(), NSEC_PER_USEC);
-        if (now >= r->sent_us + rtt + max_t(u32, 10000, rtt / 12))
-            r->due = jiffies;
+
+        if (time_before(jiffies, r->una_at + usecs_to_jiffies(age)) || now < r->sent_us + rtt + margin)
+            return;
+        r->due = jiffies;
     }
     if ((!r->stalled && !hol) || time_before(jiffies, r->due))
         return;
@@ -441,8 +460,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     r = ca->watch;
     if (!r)
         r = track(sk, ca, tp);
-    if (!r || skb_is_gso(skb) || len > tp->mss_cache || seq != tp->snd_una || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt) ||
-        !tp->srtt_us || (tp->srtt_us >> 3) > 500000)
+    if (!r || seq != tp->snd_una || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt))
         return NF_ACCEPT;
     atomic_inc(&head_retries);
     if (r->feedback && r->feedback_seq == seq)
@@ -455,6 +473,8 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         kfree_skb(r->copy);
         r->copy = NULL;
     }
+    if (skb_is_gso(skb) || len > tp->mss_cache || !tp->srtt_us || (tp->srtt_us >> 3) > 500000)
+        return NF_ACCEPT;
     if (r->una == seq && r->attempts >= 3)
         return NF_ACCEPT;
     if (tp->bytes_acked - r->acked < (u64)len * 32 && !(r->attempts && r->una == seq))

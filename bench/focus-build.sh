@@ -8,7 +8,7 @@ if [ ! -f guest/confirm.ko ]; then
 fi
 mkdir -p v7 eighth observer
 git -C "$PLUS" archive 6e50888 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C v7
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} eighth/
+git -C "$PLUS" archive b4cffcb brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C eighth
 sed -i 's/\r$//' eighth/{brutal*.c,brutal.h,Makefile}
 for d in v7 eighth; do (cd "$d"; make -j4); done
 cp v7/brutal.ko guest/seventh.ko
@@ -17,7 +17,7 @@ cp "$PLUS/bench/observer.c" observer/
 echo 'obj-m := observer.o' >observer/Makefile
 make -C "$KERNEL_DIR" M="$PWD/observer" -j2 modules
 cp observer/observer.ko guest/
-gcc -O2 -Wall -Wextra -Werror -static ${SYSROOT:+--sysroot="$SYSROOT"} "$PLUS/bench/churn.c" -o guest/churn
+gcc -O2 -Wall -Wextra -Werror -static -DEXPECT_VERSION=0x2000a ${SYSROOT:+--sysroot="$SYSROOT"} "$PLUS/bench/churn.c" -o guest/churn
 sed 's/seventh/eighth/g;s/\r$//' "$PLUS/bench/churn-init" >guest/init
 chmod +x guest/init
 (cd guest; find . ! -name plan | cpio -o -H newc >../churn10.img)

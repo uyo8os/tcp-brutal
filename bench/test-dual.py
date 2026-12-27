@@ -9,7 +9,7 @@ import os
 import subprocess
 
 src = (Path(__file__).resolve().parents[1] / "brutal_repair.c").read_text()
-state = src[src.index("struct repair\n"):src.index("static bool congested")]
+state = src[src.index("struct repair\n"):src.index("static bool native_pending")]
 stub = """
 #include <assert.h>
 #include <stdbool.h>
@@ -56,6 +56,11 @@ int main(void) {
     assert(!brutal_head_blocked(&ca,&t)); // stale duplicate ACKs
     tick(&r,&t,20,1);
     assert(brutal_head_blocked(&ca,&t) && head_stalls == 1);
+    assert(repair_head(&r,&t,200000));
+    tick(&r,&t,249,0);
+    assert(!brutal_head_blocked(&ca,&t) && repair_head(&r,&t,200000));
+    tick(&r,&t,1,0);
+    assert(!repair_head(&r,&t,200000));
     t.snd_una++; // cumulative ACK wraps before next timer tick
     assert(!brutal_head_blocked(&ca,&t));
     tick(&r,&t,20,10);

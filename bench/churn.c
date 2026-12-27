@@ -21,7 +21,10 @@ static void set_cc(int fd, const char *name)
         uint32_t version;
         socklen_t n = sizeof(version);
         CHECK(getsockopt(fd, IPPROTO_TCP, 23302, &version, &n));
-        if (version != 0x20009) exit(2);
+#ifndef EXPECT_VERSION
+#define EXPECT_VERSION 0x20009
+#endif
+        if (version != EXPECT_VERSION) exit(2);
     }
 }
 

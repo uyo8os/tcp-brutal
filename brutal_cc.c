@@ -120,7 +120,7 @@ void brutal_update_rate(struct sock *sk)
             (tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1) && tp->lost_out <= tp->retrans_out)
             rate += rate / 16;
         else if (brutal->watch && tp->lost_out <= tp->retrans_out &&
-            tp->snd_nxt - tp->snd_una >= tp->snd_wnd / 2 && brutal_head_blocked(brutal, tp))
+                 tp->snd_nxt - tp->snd_una >= tp->snd_wnd / 2 && brutal_head_blocked(brutal, tp))
             rate += rate / 8;
         else
             rate += rate / 2;
