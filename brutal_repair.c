@@ -74,7 +74,7 @@ struct repair
     u32 sacked, new_sacks;
     u8 sack_samples;
     bool blocked;
-    bool feedback, retried;
+    bool feedback, retried, yielded;
     u32 feedback_seq, feedback_dsack;
     unsigned long feedback_until;
 };
@@ -244,11 +244,6 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         return;
     if (r->seq != tp->snd_una || time_after(jiffies, r->expiry))
         goto discard;
-    if (native_pending(sk))
-    {
-        atomic_inc(&rack_skips);
-        goto discard;
-    }
     if (hol)
     {
         // Shared senders can still have a substantial burst on the wire.
@@ -264,6 +259,17 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     }
     if ((!r->stalled && !hol) || time_before(jiffies, r->due))
         return;
+
+    // A pending timer can protect another hole. Keep the candidate
+    // until expiry but never emit a packet while Linux owns the decision.
+    // Revalidate queue, timestamps, RACK and DSACK on the next scan.
+    if (native_pending(sk))
+    {
+        if (!r->yielded)
+            atomic_inc(&rack_skips);
+        r->yielded = true;
+        return;
+    }
 
     head = tcp_rtx_queue_head(sk);
     if (!head || TCP_SKB_CB(head)->seq != r->seq ||
@@ -286,7 +292,8 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     if (hol && (tp->rack.mstamp >= r->sent_us || tp->rack.reo_wnd_steps > 1 ||
                 tp->rack.dsack_seen || tp->dsack_dups != r->dsack))
     {
-        atomic_inc(&rack_skips);
+        if (!r->yielded)
+            atomic_inc(&rack_skips);
         goto discard;
     }
 
@@ -498,6 +505,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
             delay = rtt + max_t(u32, 5000, rtt / 12);
         r->confirmed_once = false;
         r->waiting = false;
+        r->yielded = false;
         r->seq = seq;
         r->dsack = tp->dsack_dups;
         r->sent_us = max_t(u64, tp->tcp_mstamp, tcp_skb_timestamp_us(skb));

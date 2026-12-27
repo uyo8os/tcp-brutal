@@ -9,7 +9,7 @@ import os
 import subprocess
 
 src = (Path(__file__).resolve().parents[1] / "brutal_repair.c").read_text()
-state = src[src.index("struct repair\n"):src.index("static bool native_pending")]
+state = src[src.index("struct repair\n"):src.index("static bool congested")]
 stub = """
 #include <assert.h>
 #include <stdbool.h>
@@ -18,6 +18,10 @@ stub = """
 typedef uint32_t u32;
 typedef uint64_t u64;
 typedef uint8_t u8;
+struct sock { u8 icsk_pending; };
+#define inet_csk(sk) (sk)
+#define ICSK_TIME_REO_TIMEOUT 6
+#define ICSK_TIME_LOSS_PROBE 5
 struct list_head { void *prev, *next; };
 struct brutal { struct repair *watch; };
 struct tcp_sock { u32 snd_una, sacked_out, delivered, srtt_us; };
@@ -41,6 +45,14 @@ static void tick(struct repair *r, struct tcp_sock *t, unsigned ms, unsigned n) 
     r->delivered = t->delivered;
 }
 int main(void) {
+    struct sock sk = {0};
+    assert(!native_pending(&sk));
+    sk.icsk_pending = ICSK_TIME_REO_TIMEOUT;
+    assert(native_pending(&sk));
+    sk.icsk_pending = ICSK_TIME_LOSS_PROBE;
+    assert(native_pending(&sk));
+    sk.icsk_pending = 1;  // normal retransmit timer
+    assert(!native_pending(&sk));
     struct tcp_sock t = {.srtt_us=1600000, .snd_una=UINT_MAX, .delivered=UINT_MAX-3};
     struct repair r = {.una=t.snd_una, .delivered=t.delivered};
     struct brutal ca = {.watch=&r};

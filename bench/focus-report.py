@@ -9,7 +9,7 @@ SEEDS = [2233, 2719, 3187, 3299, 3491]
 LONG = [3671, 3889, 4001]
 VERSIONS = dict(bbr="0", base="20002", first="20003", off="20004", third="20005",
                 fourth="20006", fifth="20007", sixth="20008", timer="20008", seventh="20009",
-                dual="20009", eighth="2000a", focus="2000a", guard="2000a")
+                dual="20009", eighth="2000a", focus="2000a", guard="2000a", defer="2000a")
 TRACE = "samples peak raised rises native head repeats failures dsack_full since span una steps sack_count retries last_tx rack_us rack_seq".split()
 RETRY = "tx_us tx_rack_us tx_seq tx_rack_seq tx_steps tx_dsack tx_rto".split()
 STATS = dict(DUAL="blocked sent_head rack_skip watch_skip", TIMER="stalls rescue probes",
@@ -31,9 +31,9 @@ def decode(line, keys, values):
 def read(path, mode, long, guarded, inject=False):
     seconds = 60 if long else 36
     seeds = LONG if long else SEEDS
-    ccs = ["guard"] if guarded else (["dual", "focus"] if long else list(VERSIONS)[:-1])
+    ccs = [guarded] if guarded else (["dual", "focus"] if long else list(VERSIONS)[:-2])
     if inject:
-        ccs, seeds = ["dual","focus","guard"], SEEDS[:3]
+        ccs, seeds = (["defer"] if guarded else ["dual","focus","guard"]), SEEDS[:3]
     n = 8 if mode == "multi" else 1
     text = path.read_text()
     lines = text.splitlines()
@@ -107,7 +107,7 @@ def read(path, mode, long, guarded, inject=False):
         check(not c["watch_skip"] and c["sent_head"] <= c["blocked"], tag)
         check(c["rescue"] + c["sent_head"] <= c["copies"] <= c["armed"], tag)
         check(max(c["ack_after"], c["dsack_after"]) <= c["sent_head"], tag)
-        check(cc in ("timer","dual","focus","guard") or not any(c.values()), tag)
+        check(cc in ("timer","dual","focus","guard","defer") or not any(c.values()), tag)
         flows = []
         for i,d in t["FLOW"].items():
             r = t["TRACE"][i]
@@ -142,20 +142,43 @@ def write_csv(path, rows):
     with path.open("w", newline="") as h:
         w = csv.DictWriter(h, list(dict.fromkeys(k for r in rows for k in r)), lineterminator="\n")
         w.writeheader()
-        w.writerows([{k: round(v,4) for k,v in r.items()} for r in rows])
+        w.writerows([{k: round(v,4) if isinstance(v,float) else v for k,v in r.items()} for r in rows])
+
+
+def windows(root):
+    path = root/"window10.txt"
+    rows = list(read(path,"random",False,"defer",True))
+    expected = {r["seed"]:r["dropped"] for r,f in rows}
+    records = []
+    for line in path.read_text().splitlines():
+        if line.startswith("START "):
+            seed = int(line.split()[-1])
+        if line.startswith("WINDOW "):
+            keys = "seq sent retry srtt steps next_steps pending newer window delta_dsack".split()
+            e = decode(line, keys, line.split()[1:])
+            check(e["srtt"] and (not e["retry"] or e["retry"]>=e["sent"]), line)
+            e["seed"] = seed
+            e["elapsed"] = e["retry"]-e["sent"] if e["retry"] else None
+            e["margin"] = e["srtt"] + max(10000, e["srtt"]//8)
+            e["before_margin"] = None if not e["retry"] else int(e["elapsed"] < e["margin"])
+            records.append(e)
+    for seed,n in expected.items():
+        check(sum(e["seed"]==seed for e in records) == n, seed)
+    write_csv(root/"windows.csv",records)
 
 
 def report(root):
+    windows(root)
     runs, flows = [], []
     notes = ["# 1000 Mbps, 200 ms RTT, 3 s warm-up", "",
              "Throughput, CV, p10, slowest flow, maximum gap per run, worst stalled time and peak RACK steps are medians.",
              "Other columns are totals. All times in ms. RACK and module counters include warm-up.",
-             "guard runs in separate guests. See [method and caveats](../FOCUS.zh.md)."]
+             "guard and defer run in separate guests. See [method and caveats](../FOCUS.zh.md)."]
     for long in (False,True):
         for mode in MAIN:
             data = {}
-            for guarded in (False,True):
-                name = ("guard" if guarded else "") + ("long" if long else "") + mode + "10.txt"
+            for guarded in ("","guard","defer"):
+                name = guarded + ("long" if long else "") + mode + "10.txt"
                 for r,f in read(root/name, mode, long, guarded):
                     runs.append(r)
                     flows.extend(f)
@@ -174,18 +197,19 @@ def report(root):
                         vals.append(f"{median(col):.2f}" if k in med else str(sum(col)))
                     notes.append(f"| {cc} | "+" | ".join(vals)+" |")
                 notes.append("")
-            notes.extend(["| guard vs | higher Mbps | lower CV | shorter gap | fewer 1 s gaps | fewer DSACK | lower peak |",
+            notes.extend(["| defer vs | higher Mbps | lower CV | shorter gap | fewer 1 s gaps | fewer DSACK | lower peak |",
                           "|---|---:|---:|---:|---:|---:|---:|"])
-            for cc in ("dual","focus","timer","off"):
+            for cc in ("dual","guard","focus","timer","off"):
                 if cc in data:
-                    pairs = [(r,data[cc][s]) for s,r in data["guard"].items()]
+                    pairs = [(r,data[cc][s]) for s,r in data["defer"].items()]
                     wins = [sum(x[k]>y[k] if k=="Mbps" else x[k]<y[k] for x,y in pairs)
                             for k in ("Mbps","cv","gap","longsec","dsack","peak")]
                     notes.append(f"| {cc} | "+" | ".join(f"{w}/{len(pairs)}" for w in wins)+" |")
-    check(len(runs)==237 and len(flows)==790, (len(runs),len(flows)))
+    check(len(runs)==261 and len(flows)==870, (len(runs),len(flows)))
     injections = list(read(root/"inject10.txt", "random", False, False, True))
+    injections.extend(read(root/"deferinject10.txt", "random", False, "defer", True))
     write_csv(root/"inject.csv",[r for r,f in injections])
-    churn = (root/"guardchurn.txt").read_text().splitlines()
+    churn = (root/"deferchurn.txt").read_text().splitlines()
     check(churn.count("PASS pairs=128 switches=512 verified=64") == 10 and churn.count("0") == 10
           and [x for x in churn if x.startswith("UNLOADED")] == [f"UNLOADED {i}" for i in range(1,11)]
           and "COMPLETE" in churn and not any(b in line for b in ("BUG:", "WARNING:", "Oops:", "panic", "Call Trace:") for line in churn), "churn")

@@ -4,7 +4,7 @@ set -euo pipefail
 : "${PLUS:?}" "${KERNEL_DIR:?}"
 export KERNEL_DIR
 mkdir -p guard
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} guard/
+git -C "$PLUS" archive 62db41c brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C guard
 sed -i 's/\r$//' guard/{brutal*.c,brutal.h,Makefile}
 (cd guard; make -j4)
 cp guard/brutal.ko guest/guard.ko

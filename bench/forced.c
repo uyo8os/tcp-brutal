@@ -11,6 +11,32 @@ static u32 previous, eligible, missing, copy_seq, dropped, matched, advanced, su
 static bool seen, lost, waiting;
 static DEFINE_SPINLOCK(lock);
 
+#ifdef MEASURE_RETRY
+// Stop at the next native transmission of the same head. Neither this
+// observer nor the production module has access to the Netem outcome.
+struct timing {
+    u64 sent, retry;
+    u32 seq, srtt, before_steps, after_steps, pending, newer, window, delta_dsack, dsack;
+};
+static struct timing events[32];
+static u32 tracked;
+static int timing_show(char *buf, const struct kernel_param *kp)
+{
+    int n = 0, i;
+    spin_lock_bh(&lock);
+    for (i=0; i<tracked; i++) {
+        struct timing *e = &events[i];
+        n += scnprintf(buf+n, PAGE_SIZE-n, "WINDOW %u %llu %llu %u %u %u %u %u %u %u\n",
+            e->seq, e->sent, e->retry, e->srtt, e->before_steps, e->after_steps, e->pending,
+            e->newer, e->window, e->delta_dsack);
+    }
+    spin_unlock_bh(&lock);
+    return n;
+}
+static const struct kernel_param_ops timing_ops = {.get = timing_show};
+module_param_cb(timing, &timing_ops, NULL, 0444);
+#endif
+
 static int show(char *buf, const struct kernel_param *kp)
 {
     int n;
@@ -58,6 +84,18 @@ static unsigned int output(void *priv, struct sk_buff *skb, const struct nf_hook
             lost = false;
         } else extra++;
     } else if (seq == tp->snd_una && before(seq,tp->snd_nxt)) {
+#ifdef MEASURE_RETRY
+        if (tracked) {
+            struct timing *e = &events[tracked-1];
+            if (!e->retry && e->seq == seq) {
+                e->retry = ktime_get_ns()/1000;
+                e->after_steps = tp->rack.reo_wnd_steps;
+                e->pending = inet_csk(sk)->icsk_pending;
+                e->newer = tp->rack.mstamp >= e->sent;
+                e->delta_dsack = tp->dsack_dups - e->dsack;
+            }
+        }
+#endif
         if (waiting && seq == copy_seq) {
             superseded++;
             waiting = false;
@@ -70,6 +108,13 @@ static unsigned int output(void *priv, struct sk_buff *skb, const struct nf_hook
                 missing = seq;
                 lost = drop = true;
                 dropped++;
+#ifdef MEASURE_RETRY
+                if (tracked < ARRAY_SIZE(events))
+                    events[tracked++] = (struct timing){
+                        .seq = seq, .sent = ktime_get_ns()/1000, .srtt = tp->srtt_us >> 3,
+                        .before_steps = tp->rack.reo_wnd_steps, .dsack = tp->dsack_dups,
+                        .window = tp->snd_nxt - tp->snd_una >= tp->snd_wnd / 4 };
+#endif
             }
         }
     }

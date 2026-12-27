@@ -12,7 +12,7 @@ tokens = ["COMPLETE", "TIMING 3 36", "RACK 1", "ver=2000a", "gap_at=", "bins=", 
 with tempfile.TemporaryDirectory() as tmp:
     p = Path(tmp)/"trial"
     p.write_text(raw)
-    assert len(list(read(p, "random", False, True))) == 5
+    assert len(list(read(p, "random", False, "guard"))) == 5
     for key in tokens + ["BUG:", "panic"]:
         if key in tokens:
             assert key in raw, key
@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as tmp:
             damaged = raw + "\n" + key
         p.write_text(damaged)
         try:
-            list(read(p, "random", False, True))
+            list(read(p, "random", False, "guard"))
         except (ValueError, KeyError, IndexError):
             continue
         raise AssertionError(key)
