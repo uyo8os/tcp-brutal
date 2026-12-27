@@ -1,0 +1,354 @@
+"""Validate the v9 guests and join receiver gaps to native tracepoint samples."""
+from pathlib import Path
+from statistics import median, mean, pstdev
+import csv
+import sys
+
+MAIN = ("random", "burst", "multi")
+SEEDS = [3187, 4001, 4211, 4481]
+LONG = [4603, 4813, 4987]
+VERSIONS = dict(bbr="0", base="20002", first="20003", off="20004", third="20005",
+                fourth="20006", fifth="20007", sixth="20008", timer="20008", seventh="20009",
+                defer="2000a", ninth="2000b", rescue="2000b")
+TRACE = "samples peak raised rises native head repeats failures dsack_full since span una steps sack_count retries last_tx rack_us rack_seq".split()
+RETRY = "tx_us tx_rack_us tx_seq tx_rack_seq tx_steps tx_dsack tx_rto".split()
+STATS = dict(DUAL="blocked sent_head rack_skip watch_skip", TIMER="stalls rescue probes",
+             DETAIL="head_tx replaced deferred ack_after dsack_after", REPAIR="copies", ARMED="armed")
+
+
+def check(ok, where):
+    if not ok:
+        raise ValueError(where)
+
+
+def decode(line, keys, values):
+    check(len(keys) == len(values), line)
+    data = dict(zip(keys, map(int, values)))
+    check(min(data.values()) >= 0, line)
+    return data
+
+
+def contains(left, right, seq):
+    return ((seq-left) & 0xffffffff) < ((right-left) & 0xffffffff)
+
+
+TRIPLE = [13577794,214713301,274135289,654746499,5916135,469352068,1247884329,622245299,515801163,794762075,1243032853,808076942,1469729852,1879725843]
+HOLD = [5003,5167,5279,5437,5563,5711,5843,5987,6121,6271,6397,6521,6661,6803,6947,7103]
+
+
+def assignment(seed, events, streak):
+    # Same 32-bit split as the isolated test hook. Reconstruct before
+    # excluding warm-up, so exclusions cannot alter the next assignment.
+    mask = 0xffffffff
+    for kind,i,t,a,b,attempt,z in events:
+        if kind not in ("T","W") or attempt != streak:
+            continue
+        if not any(k=="X" and j==i and x==a and p==streak and 0<=t-r<2000000
+                   for k,j,r,x,y,p,q in events):
+            continue
+        seed ^= (seed<<13)&mask
+        seed ^= seed>>17
+        seed ^= (seed<<5)&mask
+        check((kind=="W")==bool(seed&1),(seed,kind,t))
+        yield kind,i,t,a,b
+
+
+def wait_times(trial,tag):
+    rows=[]
+    streak = 3 if tag['profile']=='triple' else 2
+    for kind,i,t,a,b in assignment(tag["seed"],trial["EV"],streak):
+        start=trial["FLOW"][i]["start"]
+        end=start+tag["seconds"]*1000000
+        if not start<=t<=end-1000000:
+            continue
+        observations=[(when,k,u,prev) for (j,k,u,x),(offset,prev,when,total) in trial["READ"].items()
+                      if j==i and x==a and u>=t and u-t<=2000000]
+        when,k,u,prev=min(observations) if observations else (None,None,None,None)
+        # A missing match does not establish a timeout. Report it and
+        # include a conservative fixed 1 s cost in the capped comparison.
+        rows.append(dict(streak=streak,seed=tag['seed'],group='hold' if kind=='W' else 'send',seq=a,end=b,
+                         decision=t,arrived=u,source=k,read=when,previous=prev,
+                         wait_ms=(when-t)/1000 if when else None,
+                         capped_ms=min(1000000,when-t if when else 1000000)/1000))
+    return rows
+
+
+def packets(tag, trial, n, flows, out):
+    events = trial["EV"]
+    check(trial["LOG"] == (len(events),0), tag)
+    check(len(trial["PACKETS"]) == len(trial["READS"]) == n, tag)
+    copies = []
+    ranges = []
+    for f in flows:
+        i = f["flow"]
+        pk, lo, hi = trial["PACKETS"][i]
+        reads, size = trial["READS"][i]
+        d = trial["FLOW"][i]
+        check(pk and lo <= hi and 0 < reads <= 1048576 and size >= d["bytes"],f)
+        f.update(rx_packets=pk, first_rx=lo, last_rx=hi, reads=reads)
+        e = sorted((t,k,a,b,p,z) for k,j,t,a,b,p,z in events if j==i)
+        drops = [(t,a,p) for t,k,a,b,p,z in e if k=='X']
+        check(tag['profile'] in ('double','hold','triple') or not drops, tag)
+        f['lost_pairs'] = sum(p==2 for t,a,p in drops)
+        tx = [(t,a,b,p) for t,k,a,b,p,z in e if k=='T']
+        arrivals = [(t,a,b,p,z) for t,k,a,b,p,z in e if k=='C']
+        dsacks = [(t,a,b,p,z) for t,k,a,b,p,z in e if k=='D']
+        natives = [(t,a,b,p,z) for t,k,a,b,p,z in e if k=='R']
+        for t,a,b,p,z in dsacks:
+            check(0 < (b-a)%2**32 < 2**31 and z in (0,1),(tag,a,b))
+            overlaps=[r for r,x,y,h,o in arrivals if r<=t and t-r<2000000
+                      and (contains(a,b,x) or contains(x,y,a))]
+            native=[r for r,x,y,h,o in natives if r<=t and t-r<2000000
+                    and (contains(a,b,x) or contains(x,y,a))]
+            ranges.append(dict(**tag,flow=i,at=t,seq=a,end=b,ack=p,contained=z,
+                               measured=int(d['start']<=t<d['start']+tag['seconds']*1000000),
+                               covers_copy=int(bool(overlaps)),copy_rx=max(overlaps,default=None),
+                               repeat_rx=max(native,default=None)))
+        f['wire_dsacks'] = len(dsacks)
+        f['arrivals'] = len(arrivals)
+        f['copies'] = len(tx)
+        f['reads_after_copy'] = 0
+        f['native_reads'] = 0
+        for t,k,a,b,p,z in e:
+            if k not in ('C','R'):
+                continue
+            rec = trial['READ'].get((i,k,t,a))
+            if rec:
+                offset, prev, when, total = rec
+                check(a == p and offset==z and total>offset and prev<=when and when>=t,(tag,rec,t))
+                if k=='R':
+                    f['native_reads'] += 1
+        for t,a,b,p in tx:
+            row = dict(**tag,flow=i,tx=t,seq=a,end=b,attempt=p,
+                       paired_loss=int(any(x==a and j==2 and 0<=t-u<2000000 for u,x,j in drops)),
+                       status="unseen", rx=None, rcv_nxt=None, offset=None, read=None, gap=None,
+                       dsack=None, native_rx=None, lead=None)
+            candidates = [v for v in arrivals if v[1:3]==(a,b) and v[0]>=t]
+            if candidates:
+                u,_,_,nxt,z = candidates[0]
+                arrivals.remove(candidates[0])
+                row.update(rx=u, rcv_nxt=nxt, offset=z)
+                row['dsack'] = next((r for r,x,y,_,_ in dsacks if 0<=r-u<2000000 and (contains(x,y,a) or contains(a,b,x))),None)
+                row['status'] = "duplicate" if ((nxt-a)&0xffffffff) < 2**31 else "ahead"
+                if a == nxt:
+                    row['status'] = "at_head"
+                    rec = trial['READ'].get((i,'C',u,a))
+                    if rec:
+                        offset,prev,when,total=rec
+                        # Exclude a competing arrival before the read. A copy
+                        # processed in warm-up isn't a measured delivery.
+                        rival=next((r for r,x,y,_,_ in natives if r>=u and contains(x,y,a)),None)
+                        row.update(read=when, gap=when-prev if prev else None, native_rx=rival)
+                        if rival:
+                            row['lead']=rival-when
+                        if not d['start']<=u<=when<d['start']+tag['seconds']*1000000:
+                            row['status']="outside"
+                        elif rival and rival<=when:
+                            row['status']="ambiguous"
+                        elif not prev or prev>=u:
+                            row['status']="busy"
+                        else:
+                            row['status']="read_first"
+                            f['reads_after_copy']+=1
+            copies.append(row)
+        check(not arrivals, (tag,i,arrivals))
+    for k in ('wire_dsacks','lost_pairs','reads_after_copy','native_reads','arrivals'):
+        out[k]=sum(f[k] for f in flows)
+    check(len(copies)+sum(e[0]=="W" for e in events)==out['copies'],(tag,len(copies),out['copies']))
+    out['duplicate']=sum(r['status']=='duplicate' for r in copies)
+    out['dsack_copy']=sum(r['dsack'] is not None for r in copies)
+    out['paired_reads']=sum(r['paired_loss'] and r['status']=='read_first' for r in copies)
+    return copies,ranges
+
+def read(path, mode, profile):
+    seconds = 60 if profile in ("long","hold","triple") else 40
+    seeds = LONG if profile == "long" else SEEDS
+    ccs = ["rescue", "defer"] if profile == "long" else list(VERSIONS)
+    if profile == "double":
+        ccs, seeds = ["defer","rescue","ninth"], SEEDS[:3]
+    if profile in ("hold","triple"):
+        ccs,seeds=["rescue"], TRIPLE if profile=="triple" else HOLD
+    n = 16 if mode == "multi" else 1
+    text = path.read_text()
+    lines = text.splitlines()
+    for bad in ("BUG:", "WARNING:", "Oops:", "panic", "Call Trace:", "Out of memory", "RTNETLINK", "failed"):
+        check(bad not in text, (path, bad))
+    for token in ("COMPLETE", "RACK 1", "INJECTION "+str(int(profile in ("double","hold","triple"))), f"TIMING 3 {seconds}", f"PLAN 1000 1500 {mode} " + " ".join(map(str, seeds))):
+        check(lines.count(token) == 1, (path, token))
+    trials = {}
+    trial = None
+    for line in lines:
+        a = line.split()
+        if not a:
+            continue
+        k = a[0]
+        if k == "START":
+            _, cc, rate, test, seed = a
+            key = (cc, int(seed))
+            check(rate == "1000" and test == mode and key not in trials, line)
+            trials[key] = trial = {"FLOW": {}, "TRACE": {}, "RETRY": {}, "EV": [], "READ": {}, "READS": {}, "PACKETS": {}}
+        elif trial is None:
+            continue
+        elif k in ("FLOW", "TRACE", "RETRY"):
+            if k == "FLOW":
+                check(a[1:5] == [cc, rate, test, seed], line)
+                f = int(a[5])
+                vals = dict(x.split("=") for x in a[6:])
+                check(vals.pop("ver") == VERSIONS[cc], line)
+                bins = list(map(int, vals.pop("bins").split(",")))
+                data = {key: int(v) for key, v in vals.items()}
+                check(len(bins) == seconds and min(bins) >= 0 and sum(bins) == data["bytes"], line)
+                check(data["rb"] == 131072 and seconds*10 <= data["samples"] <= seconds*20+1, line)
+                check(data["start"] <= data["gap_at"] <= data["start"] + seconds*1000000 - data["gap"], line)
+                check(data["gap"] <= seconds*1000000 and data["stall_us"] <= seconds*1000000, line)
+                check(data["rtt95"] >= data["rtt50"] > 0, line)
+                check(0 <= data["longsec"] <= data["halfsec"] <= data["pauses"], line)
+                check((data["gap"] >= 500000) == bool(data["halfsec"]), line)
+                check((data["gap"] >= 1000000) == bool(data["longsec"]), line)
+                data["bins"] = bins
+            else:
+                f = int(a[1])
+                data = decode(line, TRACE if k == "TRACE" else RETRY, a[2:])
+            check(1 <= f <= n and f not in trial[k], line)
+            trial[k][f] = data
+        elif k == "LOG":
+            check(k not in trial,line)
+            trial[k]=tuple(map(int,a[1:]))
+        elif k == "EV":
+            check((a[1] in ("T","N","X","C","R","D") or (profile in ("hold","triple") and a[1]=="W")) and len(a)==8 and 1<=int(a[2])<=n,line)
+            trial[k].append((a[1],*map(int,a[2:])))
+        elif k == "READ":
+            event=(int(a[1]),a[2],int(a[3]),int(a[4]))
+            check(event not in trial[k] and len(a)==9,line)
+            trial[k][event]=tuple(map(int,a[5:]))
+        elif k in ("PACKETS","READS"):
+            f=int(a[1])
+            check(f not in trial[k] and 1<=f<=n,line)
+            trial[k][f]=tuple(map(int,a[2:]))
+        elif k == "PRESSURE":
+            check(a[1] in ("s", "r") and a[1] not in trial and a[2] == "0", line)
+            trial[a[1]] = True
+        elif k == "qdisc":
+            loss = "gemodel p 1% r 9%" if mode == "burst" else "loss 5%"
+            check(all(t in line for t in ("netem", "delay 100ms", "rate 1Gbit", loss, "seed "+seed)), line)
+            check(k not in trial, line)
+            trial[k] = True
+        elif k in STATS:
+            expect = [cc, rate, test, seed] if k in ("REPAIR", "ARMED") else [cc, seed]
+            check(a[1:1+len(expect)] == expect and k not in trial, line)
+            trial[k] = decode(line, STATS[k].split(), a[1+len(expect):])
+    check(set(trials) == {(c, s) for c in ccs for s in seeds}, path)
+    for (cc, seed), t in trials.items():
+        tag = dict(profile=profile,mode=mode, seconds=seconds, cc=cc, seed=seed)
+        check(all(k in t for k in ("s", "r", "qdisc")), tag)
+        check(len(t["FLOW"]) == len(t["TRACE"]) == n, tag)
+        for k, start in (("REPAIR","off"), ("ARMED","fourth"), ("TIMER","sixth"), ("DUAL","seventh"), ("DETAIL","defer")):
+            if list(VERSIONS).index(cc) >= list(VERSIONS).index(start):
+                check(k in t, (tag,k))
+        counters = {k: 0 for col in STATS.values() for k in col.split()}
+        for k in STATS:
+            counters.update(t.get(k, {}))
+        c = counters
+        check(not c["watch_skip"] and c["sent_head"] <= c["blocked"], tag)
+        check(c["rescue"] + c["sent_head"] <= c["copies"] <= c["armed"], tag)
+        check(max(c["ack_after"], c["dsack_after"]) <= c["sent_head"], tag)
+        check(cc in ("timer","defer","rescue") or not any(c.values()), tag)
+        flows = []
+        for i,d in t["FLOW"].items():
+            r = t["TRACE"][i]
+            check(0 < r["samples"] and 1 <= r["peak"] and r["rises"] <= r["raised"] <= r["samples"], tag)
+            check(r["repeats"] <= r["head"] <= r["native"] and bool(r["head"]) == (i in t["RETRY"]), tag)
+            # tcp_probe samples the current TCP state, not an ACK commit event.
+            # Overlap is temporal evidence only, even if it covers the entire gap.
+            overlap = max(0, min(d["gap_at"]+d["gap"],r["since"]+r["span"]) - max(d["gap_at"],r["since"]))
+            flows.append(dict(**tag, flow=i, gap_at=d["gap_at"], gap_us=d["gap"], overlap_us=overlap,
+                              dsack=d["dsack"], rto=d["rto"], retrans=d["retrans"], **r, **t["RETRY"].get(i, {})))
+        rows = list(t["FLOW"].values())
+        speeds = [sum(b)/125000 for b in zip(*(d["bins"] for d in rows))]
+        check(mean(speeds)>0 or all(d["gap"]==seconds*1000000 for d in rows),tag)
+        out = dict(**tag, Mbps=mean(speeds), cv=100*pstdev(speeds)/mean(speeds) if mean(speeds) else None,
+                   p10=sorted(speeds)[(seconds+9)//10-1], slowest=min(d["bytes"] for d in rows)/125000/seconds,
+                   gap=max(d["gap"] for d in rows)/1000, stalled=max(d["stall_us"] for d in rows)/1000,
+                   peak=max(f["peak"] for f in flows), **counters)
+        for k in ("dsack","rto","retrans","halfsec","longsec"):
+            out[k] = sum(d[k] for d in rows)
+        for k in ("native","head","repeats","rises","failures"):
+            out[k] = sum(f[k] for f in flows)
+        copies,ranges=packets(tag,t,n,flows,out)
+        if profile in ("hold","triple"):
+            yield wait_times(t,tag)
+        else:
+            yield out, flows, copies, ranges
+
+
+def write_csv(path, rows):
+    with path.open("w", newline="") as h:
+        w = csv.DictWriter(h, list(dict.fromkeys(k for r in rows for k in r)), lineterminator="\n")
+        w.writeheader()
+        w.writerows([{k: round(v,4) if isinstance(v,float) else v for k,v in r.items()} for r in rows])
+
+
+def report(root):
+    runs, flows, copies, ranges = [], [], [], []
+    notes = ["# Linux TCP, 1000 Mbps, RTT 200 ms, 3 s warm-up", "",
+             "Medians for Mbps, CV (%), p10, slowest flow, max gap and stalled time (ms), peak RACK steps.",
+             "Counts are totals. Events include warm-up unless filtered for application delivery.",
+             "[Methods and caveats](../ARRIVAL.zh.md)"]
+    for profile in ("main","long","double"):
+        for mode in MAIN if profile!="double" else ("random",):
+            data={}
+            for r,fs,cs,ds in read(root/(profile+mode+"11.txt"), mode, profile):
+                runs.append(r)
+                flows.extend(fs)
+                copies.extend(cs)
+                ranges.extend(ds)
+                data.setdefault(r["cc"],{})[r["seed"]] = r
+            notes += ["", f"## {profile} {mode}, {r['seconds']} s", ""]
+            med = "Mbps cv p10 slowest gap stalled peak".split()
+            for keys in (med+"halfsec longsec dsack rto".split(),
+                         "native head repeats rises blocked armed copies arrivals duplicate dsack_copy reads_after_copy lost_pairs paired_reads".split()):
+                notes.extend(["| cc | "+" | ".join(keys)+" |","|---|"+"---:|"*len(keys)])
+                for cc in VERSIONS:
+                    if cc not in data:
+                        continue
+                    vals = []
+                    for k in keys:
+                        col = [r[k] for r in data[cc].values()]
+                        vals.append("–" if None in col else f"{median(col):.2f}" if k in med else str(sum(col)))
+                    notes.append(f"| {cc} | "+" | ".join(vals)+" |")
+                notes.append("")
+            notes.extend(["| rescue vs | higher Mbps | lower CV | shorter gap | fewer 1 s gaps | fewer DSACK | lower peak |",
+                          "|---|---:|---:|---:|---:|---:|---:|"])
+            for cc in ("defer","ninth","timer","sixth"):
+                if cc in data:
+                    pairs = [(v,data[cc][s]) for s,v in data["rescue"].items()]
+                    wins = [sum(x[k]>y[k] if k=="Mbps" else x[k]<y[k] for x,y in pairs if x[k] is not None and y[k] is not None)
+                            for k in ("Mbps","cv","gap","longsec","dsack","peak")]
+                    notes.append(f"| {cc} | "+" | ".join(f"{w}/{len(pairs)}" for w in wins)+" |")
+    check(len(runs)==183 and len(flows)==1053,(len(runs),len(flows)))
+    churn=(root/"churn11.txt").read_text().splitlines()
+    check(churn.count("PASS pairs=128 switches=512 verified=64")==10 and churn.count("0")==10
+          and churn.count("UNLOADED 10")==1 and "COMPLETE" in churn,"churn")
+    decisions=[]
+    for profile in ("hold","triple"):
+        data=[r for batch in read(root/(profile+"11.txt"),"random",profile) for r in batch]
+        decisions.extend(data)
+        notes += ["", f"## Randomized backup withholding, 60 s, {profile}", "",
+                  "First matching application read after the decision. Missing matches get 1000 ms in the capped mean.",
+                  "", "| group | decisions | missing | read via copy | median ms (matched) | capped mean ms |",
+                  "|---|---:|---:|---:|---:|---:|"]
+        for group in ("hold","send"):
+            r=[v for v in data if v["group"]==group]
+            w=[v["wait_ms"] for v in r if v["read"]]
+            observed=f"{median(w):.2f}" if w else "–"
+            capped=f"{mean(v['capped_ms'] for v in r):.2f}" if r else "–"
+            notes.append(f"| {group} | {len(r)} | {len(r)-len(w)} | {sum(v['source']=='C' for v in r)} | "
+                         f"{observed} | {capped} |")
+    write_csv(root/"holdout.csv",decisions)
+    for name,rows in (("runs",runs),("flows",flows),("copies",copies),("dsack",ranges)):
+        write_csv(root/(name+".csv"),rows)
+    (root/"summary.md").write_text("\n".join(notes)+"\n")
+
+
+if __name__ == "__main__":
+    report(Path(sys.argv[1]))

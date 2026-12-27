@@ -38,6 +38,39 @@ static int compare(const void *a, const void *b)
     uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
     return (x > y) - (x < y);
 }
+#ifdef TRACK_READ
+struct read_point { uint64_t at, bytes; };
+static struct read_point points[1048576];
+static unsigned reads;
+static uint64_t stream;
+static void correlate(int idx)
+{
+    char line[256], path[64];
+    snprintf(path,sizeof(path),"/tmp/read%d",idx);
+    FILE *out=fopen(path,"w"), *ev=fopen("/proc/arrival","r");
+    if (!out || !ev) exit(7);
+    fprintf(out,"READS %d %u %llu\n",idx,reads,(unsigned long long)stream);
+    while (fgets(line,sizeof(line),ev)) {
+        unsigned flow,seq,end,nxt;
+        unsigned long long t,offset;
+        char kind;
+        if (sscanf(line,"EV %c %u %llu %u %u %u %llu",&kind,&flow,&t,&seq,&end,&nxt,&offset)!=7 ||
+            flow!=(unsigned)idx || (kind!='C' && kind!='R') || seq!=nxt) continue;
+        unsigned lo=0,hi=reads;
+        while (lo<hi) {
+            unsigned mid=(lo+hi)/2;
+            if (points[mid].bytes<=offset) lo=mid+1;
+            else hi=mid;
+        }
+        if (lo<reads)
+            fprintf(out,"READ %d %c %llu %u %llu %llu %llu %llu\n",idx,kind,t,seq,offset,
+                    (unsigned long long)(lo?points[lo-1].at:0),(unsigned long long)points[lo].at,
+                    (unsigned long long)points[lo].bytes);
+    }
+    fclose(ev);
+    fclose(out);
+}
+#endif
 static unsigned char buf[65536];
 int main(int argc, char **argv)
 {
@@ -148,6 +181,13 @@ int main(int argc, char **argv)
         CHECK(len);
         if (!len) return 4;
         t = now();
+#ifdef TRACK_READ
+        if (!tx) {
+            if (reads >= sizeof(points)/sizeof(points[0])) return 8;
+            stream += len;
+            points[reads++] = (struct read_point){t,stream};
+        }
+#endif
         if (t < start || t >= end) continue;
         if (t - last >= 200000) { pauses++; stalled += t - last; }
 #ifdef TRACK_GAP
@@ -172,6 +212,12 @@ int main(int argc, char **argv)
     if (end - last > gap) gap = end - last;
     if (tx) {
         struct tcp_info a = sample(fd);
+#ifdef TRACK_READ
+        if (getenv("END_RESET")) {
+            struct linger reset_after_window = {1,0};
+            CHECK(setsockopt(fd, SOL_SOCKET, SO_LINGER, &reset_after_window, sizeof(reset_after_window)));
+        }
+#endif
         if (!n) return 5;
 #ifdef TRACK_DUAL
         printf("sack_span=%llu ", (unsigned long long)sack_span);
@@ -201,6 +247,9 @@ int main(int argc, char **argv)
 #endif
         printf("rb=%d pauses=%u stall_us=%llu ",size,pauses,stalled);
         printf("bytes=%llu gap=%llu\n",(unsigned long long)count,(unsigned long long)gap);
+#ifdef TRACK_READ
+        correlate(idx);
+#endif
         usleep(150000);
         struct linger rst = {1, 0};
         CHECK(setsockopt(fd, SOL_SOCKET, SO_LINGER, &rst, sizeof(rst)));

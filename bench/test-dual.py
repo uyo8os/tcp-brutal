@@ -24,12 +24,13 @@ struct sock { u8 icsk_pending; };
 #define ICSK_TIME_LOSS_PROBE 5
 struct list_head { void *prev, *next; };
 struct brutal { struct repair *watch; };
-struct tcp_sock { u32 snd_una, sacked_out, delivered, srtt_us; };
+struct tcp_sock { u32 snd_una, sacked_out, delivered, srtt_us, snd_nxt, snd_wnd; };
 static unsigned long jiffies;
 static int head_stalls;
 #define atomic_inc(p) (++*(p))
 #define usecs_to_jiffies(x) (((unsigned long)(x)+999)/1000)
 #define time_before(a,b) ((long)((a)-(b))<0)
+#define time_after(a,b) time_before(b,a)
 #define time_after_eq(a,b) (!time_before(a,b))
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
 #define clamp_t(t,x,l,h) ((t)(x)<(l)?(l):min_t(t,x,h))
@@ -45,6 +46,23 @@ static void tick(struct repair *r, struct tcp_sock *t, unsigned ms, unsigned n) 
     r->delivered = t->delivered;
 }
 int main(void) {
+    struct tcp_sock h = {.snd_una=UINT_MAX-1, .snd_nxt=498, .snd_wnd=1024, .sacked_out=64};
+    struct repair n = {0};
+    note_native(&n,h.snd_una,200000);
+    note_native(&n,h.snd_una,200000);
+    assert(!repeat_ready(&n,&h,false));
+    jiffies += 150;
+    note_native(&n,h.snd_una,200000);
+    assert(repeat_ready(&n,&h,false) && !repeat_ready(&n,&h,true));
+    jiffies += 200;
+    note_native(&n,h.snd_una,200000);
+    assert(repeat_ready(&n,&h,true));
+    jiffies += 801;
+    note_native(&n,h.snd_una,200000);
+    assert(!repeat_ready(&n,&h,false));
+    h.snd_una += 3;
+    assert(!repeat_ready(&n,&h,true));
+    jiffies = 0;
     struct sock sk = {0};
     assert(!native_pending(&sk));
     sk.icsk_pending = ICSK_TIME_REO_TIMEOUT;
