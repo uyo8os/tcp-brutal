@@ -42,3 +42,20 @@ with TemporaryDirectory() as tmp:
             continue
         raise AssertionError(token)
 print("packet attribution, wrap and 16 damaged log tests passed")
+
+if (root/"backoff/doublerandom12.txt").exists():
+    raw = (root/"backoff/doublerandom12.txt").read_text()
+    with TemporaryDirectory() as tmp:
+        p=Path(tmp)/"trial"
+        p.write_text(raw)
+        assert len(list(api["read"](p,"random","double",True)))==9
+        for token in ["BUDGET adaptive","STREAK 2","ver=2000c","START adaptive",
+                      "INJECTION 1","LOG ","DETAIL adaptive","seed 7237"]:
+            assert token in raw
+            p.write_text(raw.replace(token,"BROKEN",1))
+            try:
+                list(api["read"](p,"random","double",True))
+            except (ValueError,KeyError,IndexError):
+                continue
+            raise AssertionError(token)
+    print("v10 metadata and counter validation passed")

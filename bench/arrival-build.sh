@@ -6,7 +6,7 @@ export KERNEL_DIR
 if [ ! -f guest/confirm.ko ]; then bash "$PLUS/bench/focus-build.sh"; fi
 mkdir -p reference9 ninth packet
 git -C "$PLUS" archive 14db08b brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C reference9
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} ninth/
+git -C "$PLUS" archive 7368fb7 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C ninth
 sed -i 's/\r$//' ninth/{brutal*.c,brutal.h,Makefile}
 for d in reference9 ninth; do (cd "$d"; make -j4); done
 cp reference9/brutal.ko guest/defer.ko

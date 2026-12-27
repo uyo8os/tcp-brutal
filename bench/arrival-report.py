@@ -74,6 +74,7 @@ def wait_times(trial,tag):
 
 
 def packets(tag, trial, n, flows, out):
+    streak = 3 if tag['profile'] in ('three','triple') else 2
     events = trial["EV"]
     check(trial["LOG"] == (len(events),0), tag)
     check(len(trial["PACKETS"]) == len(trial["READS"]) == n, tag)
@@ -88,8 +89,8 @@ def packets(tag, trial, n, flows, out):
         f.update(rx_packets=pk, first_rx=lo, last_rx=hi, reads=reads)
         e = sorted((t,k,a,b,p,z) for k,j,t,a,b,p,z in events if j==i)
         drops = [(t,a,p) for t,k,a,b,p,z in e if k=='X']
-        check(tag['profile'] in ('double','hold','triple') or not drops, tag)
-        f['lost_pairs'] = sum(p==2 for t,a,p in drops)
+        check(tag['profile'] in ('double','hold','triple','three') or not drops, tag)
+        f['lost_pairs'] = sum(p==streak for t,a,p in drops)
         tx = [(t,a,b,p) for t,k,a,b,p,z in e if k=='T']
         arrivals = [(t,a,b,p,z) for t,k,a,b,p,z in e if k=='C']
         dsacks = [(t,a,b,p,z) for t,k,a,b,p,z in e if k=='D']
@@ -120,7 +121,7 @@ def packets(tag, trial, n, flows, out):
                     f['native_reads'] += 1
         for t,a,b,p in tx:
             row = dict(**tag,flow=i,tx=t,seq=a,end=b,attempt=p,
-                       paired_loss=int(any(x==a and j==2 and 0<=t-u<2000000 for u,x,j in drops)),
+                       paired_loss=int(any(x==a and j==streak and 0<=t-u<2000000 for u,x,j in drops)),
                        status="unseen", rx=None, rcv_nxt=None, offset=None, read=None, gap=None,
                        dsack=None, native_rx=None, lead=None)
             candidates = [v for v in arrivals if v[1:3]==(a,b) and v[0]>=t]
@@ -160,7 +161,14 @@ def packets(tag, trial, n, flows, out):
     out['paired_reads']=sum(r['paired_loss'] and r['status']=='read_first' for r in copies)
     return copies,ranges
 
-def read(path, mode, profile):
+V10 = {k:v for k,v in VERSIONS.items() if k!="ninth"}
+V10.update(tenth="2000c",adaptive="2000c")
+V10_STATS = dict(STATS,BUDGET="sparse_skips backoff_skips early_acks retreats relaxations")
+
+
+def read(path, mode, profile, tenth=False):
+    versions = V10 if tenth else VERSIONS
+    stats = V10_STATS if tenth else STATS
     seconds = 60 if profile in ("long","hold","triple") else 40
     seeds = LONG if profile == "long" else SEEDS
     ccs = ["rescue", "defer"] if profile == "long" else list(VERSIONS)
@@ -169,11 +177,24 @@ def read(path, mode, profile):
     if profile in ("hold","triple"):
         ccs,seeds=["rescue"], TRIPLE if profile=="triple" else HOLD
     n = 16 if mode == "multi" else 1
+    if tenth:
+        n = 24 if mode=="multi" else 1
+        if profile in ("hold","triple"):
+            ccs=["adaptive"]
+        else:
+            seeds=[7237,7411,7621,7879]
+            ccs=list(versions)
+            if profile=="long":
+                seeds,ccs=[8011,8231,8363],["rescue","adaptive"]
+            elif profile in ("double","three"):
+                seeds,ccs=seeds[:3],["adaptive","rescue","tenth"]
     text = path.read_text()
     lines = text.splitlines()
+    if tenth:
+        check(lines.count("STREAK "+("3" if profile in ("three","triple") else "2"))==len(seeds),path)
     for bad in ("BUG:", "WARNING:", "Oops:", "panic", "Call Trace:", "Out of memory", "RTNETLINK", "failed"):
         check(bad not in text, (path, bad))
-    for token in ("COMPLETE", "RACK 1", "INJECTION "+str(int(profile in ("double","hold","triple"))), f"TIMING 3 {seconds}", f"PLAN 1000 1500 {mode} " + " ".join(map(str, seeds))):
+    for token in ("COMPLETE", "RACK 1", "INJECTION "+str(int(profile in ("double","hold","triple","three"))), f"TIMING 3 {seconds}", f"PLAN 1000 1500 {mode} " + " ".join(map(str, seeds))):
         check(lines.count(token) == 1, (path, token))
     trials = {}
     trial = None
@@ -194,7 +215,7 @@ def read(path, mode, profile):
                 check(a[1:5] == [cc, rate, test, seed], line)
                 f = int(a[5])
                 vals = dict(x.split("=") for x in a[6:])
-                check(vals.pop("ver") == VERSIONS[cc], line)
+                check(vals.pop("ver") == versions[cc], line)
                 bins = list(map(int, vals.pop("bins").split(",")))
                 data = {key: int(v) for key, v in vals.items()}
                 check(len(bins) == seconds and min(bins) >= 0 and sum(bins) == data["bytes"], line)
@@ -233,26 +254,27 @@ def read(path, mode, profile):
             check(all(t in line for t in ("netem", "delay 100ms", "rate 1Gbit", loss, "seed "+seed)), line)
             check(k not in trial, line)
             trial[k] = True
-        elif k in STATS:
+        elif k in stats:
             expect = [cc, rate, test, seed] if k in ("REPAIR", "ARMED") else [cc, seed]
             check(a[1:1+len(expect)] == expect and k not in trial, line)
-            trial[k] = decode(line, STATS[k].split(), a[1+len(expect):])
+            trial[k] = decode(line, stats[k].split(), a[1+len(expect):])
     check(set(trials) == {(c, s) for c in ccs for s in seeds}, path)
     for (cc, seed), t in trials.items():
         tag = dict(profile=profile,mode=mode, seconds=seconds, cc=cc, seed=seed)
         check(all(k in t for k in ("s", "r", "qdisc")), tag)
         check(len(t["FLOW"]) == len(t["TRACE"]) == n, tag)
         for k, start in (("REPAIR","off"), ("ARMED","fourth"), ("TIMER","sixth"), ("DUAL","seventh"), ("DETAIL","defer")):
-            if list(VERSIONS).index(cc) >= list(VERSIONS).index(start):
+            if list(versions).index(cc) >= list(versions).index(start):
                 check(k in t, (tag,k))
-        counters = {k: 0 for col in STATS.values() for k in col.split()}
-        for k in STATS:
+        check(("BUDGET" in t)==(cc in ("tenth","adaptive")),tag)
+        counters = {k: 0 for col in stats.values() for k in col.split()}
+        for k in stats:
             counters.update(t.get(k, {}))
         c = counters
         check(not c["watch_skip"] and c["sent_head"] <= c["blocked"], tag)
         check(c["rescue"] + c["sent_head"] <= c["copies"] <= c["armed"], tag)
         check(max(c["ack_after"], c["dsack_after"]) <= c["sent_head"], tag)
-        check(cc in ("timer","defer","rescue") or not any(c.values()), tag)
+        check(cc in ("timer","defer","rescue","adaptive") or not any(c.values()), tag)
         flows = []
         for i,d in t["FLOW"].items():
             r = t["TRACE"][i]
@@ -288,16 +310,19 @@ def write_csv(path, rows):
         w.writerows([{k: round(v,4) if isinstance(v,float) else v for k,v in r.items()} for r in rows])
 
 
-def report(root):
+def report(root, tenth=False):
+    alg="adaptive" if tenth else "rescue"
+    suffix="12.txt" if tenth else "11.txt"
     runs, flows, copies, ranges = [], [], [], []
     notes = ["# Linux TCP, 1000 Mbps, RTT 200 ms, 3 s warm-up", "",
              "Medians for Mbps, CV (%), p10, slowest flow, max gap and stalled time (ms), peak RACK steps.",
              "Counts are totals. Events include warm-up unless filtered for application delivery.",
-             "[Methods and caveats](../ARRIVAL.zh.md)"]
-    for profile in ("main","long","double"):
-        for mode in MAIN if profile!="double" else ("random",):
+             "[Methods and caveats](../BACKOFF.zh.md)" if tenth else "[Methods and caveats](../ARRIVAL.zh.md)"]
+    profiles = ("main","long","double","three") if tenth else ("main","long","double")
+    for profile in profiles:
+        for mode in MAIN if profile not in ("double","three") else ("random",):
             data={}
-            for r,fs,cs,ds in read(root/(profile+mode+"11.txt"), mode, profile):
+            for r,fs,cs,ds in read(root/(("triple" if profile=="three" else profile)+mode+suffix), mode, profile,tenth):
                 runs.append(r)
                 flows.extend(fs)
                 copies.extend(cs)
@@ -306,9 +331,9 @@ def report(root):
             notes += ["", f"## {profile} {mode}, {r['seconds']} s", ""]
             med = "Mbps cv p10 slowest gap stalled peak".split()
             for keys in (med+"halfsec longsec dsack rto".split(),
-                         "native head repeats rises blocked armed copies arrivals duplicate dsack_copy reads_after_copy lost_pairs paired_reads".split()):
+                         "native head repeats rises blocked armed copies arrivals duplicate dsack_copy reads_after_copy lost_pairs paired_reads".split() + ("sparse_skips backoff_skips early_acks retreats relaxations".split() if tenth else [])):
                 notes.extend(["| cc | "+" | ".join(keys)+" |","|---|"+"---:|"*len(keys)])
-                for cc in VERSIONS:
+                for cc in (V10 if tenth else VERSIONS):
                     if cc not in data:
                         continue
                     vals = []
@@ -317,21 +342,23 @@ def report(root):
                         vals.append("–" if None in col else f"{median(col):.2f}" if k in med else str(sum(col)))
                     notes.append(f"| {cc} | "+" | ".join(vals)+" |")
                 notes.append("")
-            notes.extend(["| rescue vs | higher Mbps | lower CV | shorter gap | fewer 1 s gaps | fewer DSACK | lower peak |",
+            notes.extend([f"| {alg} vs | higher Mbps | lower CV | shorter gap | fewer 1 s gaps | fewer DSACK | lower peak |",
                           "|---|---:|---:|---:|---:|---:|---:|"])
-            for cc in ("defer","ninth","timer","sixth"):
+            for cc in ("rescue","defer","tenth","ninth","timer","sixth"):
+                if cc==alg: continue
                 if cc in data:
-                    pairs = [(v,data[cc][s]) for s,v in data["rescue"].items()]
+                    pairs = [(v,data[cc][s]) for s,v in data[alg].items()]
                     wins = [sum(x[k]>y[k] if k=="Mbps" else x[k]<y[k] for x,y in pairs if x[k] is not None and y[k] is not None)
                             for k in ("Mbps","cv","gap","longsec","dsack","peak")]
                     notes.append(f"| {cc} | "+" | ".join(f"{w}/{len(pairs)}" for w in wins)+" |")
-    check(len(runs)==183 and len(flows)==1053,(len(runs),len(flows)))
-    churn=(root/"churn11.txt").read_text().splitlines()
+    check((len(runs),len(flows))==((204,1630) if tenth else (183,1053)),(len(runs),len(flows)))
+    churn=(root/("churn"+suffix)).read_text().splitlines()
     check(churn.count("PASS pairs=128 switches=512 verified=64")==10 and churn.count("0")==10
           and churn.count("UNLOADED 10")==1 and "COMPLETE" in churn,"churn")
     decisions=[]
     for profile in ("hold","triple"):
-        data=[r for batch in read(root/(profile+"11.txt"),"random",profile) for r in batch]
+        prefix=("hold2random" if profile=="hold" else "hold3random") if tenth else profile
+        data=[r for batch in read(root/(prefix+suffix),"random",profile,tenth) for r in batch]
         decisions.extend(data)
         notes += ["", f"## Randomized backup withholding, 60 s, {profile}", "",
                   "First matching application read after the decision. Missing matches get 1000 ms in the capped mean.",
@@ -351,4 +378,4 @@ def report(root):
 
 
 if __name__ == "__main__":
-    report(Path(sys.argv[1]))
+    report(Path(sys.argv[1]), "--v10" in sys.argv[2:])

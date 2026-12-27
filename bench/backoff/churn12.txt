@@ -1,0 +1,32 @@
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 1
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 2
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 3
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 4
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 5
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 6
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 7
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 8
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 9
+PASS pairs=128 switches=512 verified=64
+0
+UNLOADED 10
+COMPLETE
+[    4.401050] reboot: Power down

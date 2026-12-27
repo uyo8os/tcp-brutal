@@ -2,6 +2,8 @@
 
 TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorithm ported to TCP, as a Linux kernel module. Information about Brutal itself can be found in the [Hysteria documentation](https://hysteria.network/docs/advanced/Full-Server-Config/#bandwidth-behavior-explained).
 
+[v2.0.12 per-connection backoff trials](bench/backoff/summary.md) · [Results and deployment limits (Chinese)](bench/BACKOFF.zh.md)
+
 [v2.0.11 packet arrival and delivery trials](bench/arrival/summary.md) · [Results and deployment limits (Chinese)](bench/ARRIVAL.zh.md)
 
 [v2.0.10 experimental RACK and native retry trials](bench/focus/summary.md) · [Results and deployment limits (Chinese)](bench/FOCUS.zh.md)

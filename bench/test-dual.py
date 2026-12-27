@@ -16,6 +16,10 @@ stub = """
 #include <stdint.h>
 #include <limits.h>
 typedef uint32_t u32;
+typedef uint16_t u16;
+#define hweight16(v) __builtin_popcount((u16)(v))
+#define after(a,b) ((int32_t)((b)-(a))<0)
+static int retreats, relaxations, early_acks;
 typedef uint64_t u64;
 typedef uint8_t u8;
 struct sock { u8 icsk_pending; };
@@ -24,7 +28,7 @@ struct sock { u8 icsk_pending; };
 #define ICSK_TIME_LOSS_PROBE 5
 struct list_head { void *prev, *next; };
 struct brutal { struct repair *watch; };
-struct tcp_sock { u32 snd_una, sacked_out, delivered, srtt_us, snd_nxt, snd_wnd; };
+struct tcp_sock { u32 snd_una, sacked_out, delivered, srtt_us, snd_nxt, snd_wnd, dsack_dups; struct { u8 reo_wnd_steps; } rack; };
 static unsigned long jiffies;
 static int head_stalls;
 #define atomic_inc(p) (++*(p))
@@ -47,7 +51,62 @@ static void tick(struct repair *r, struct tcp_sock *t, unsigned ms, unsigned n) 
 }
 int main(void) {
     struct tcp_sock h = {.snd_una=UINT_MAX-1, .snd_nxt=498, .snd_wnd=1024, .sacked_out=64};
-    struct repair n = {0};
+    struct repair n = {0}, other = {0};
+    for (int seq=1;seq<=2;seq++) {
+        note_native(&n,seq,200000);
+        jiffies+=200;
+        note_native(&n,seq,200000);
+        jiffies+=200;
+        note_native(&n,seq,200000);
+        assert(!clustered(&n));
+    }
+    note_native(&n,3,200000);
+    assert(clustered(&n) && !clustered(&other));
+    n.feedback=true;
+    n.feedback_seq=h.snd_una-1;
+    n.early_until=jiffies+150;
+    update_penalty(&n,&h,200000);
+    assert(early_acks==1 && n.penalty==1 && n.resume_at==jiffies+6400);
+    h.dsack_dups++;
+    update_penalty(&n,&h,200000);
+    assert(n.penalty==1 && other.penalty==0);
+    n.last_dsack=h.dsack_dups;
+    jiffies=n.resume_at;
+    h.rack.reo_wnd_steps=2;
+    update_penalty(&n,&h,200000);
+    assert(n.penalty==2 && n.resume_at==jiffies+12800);
+    jiffies=n.decay_at;
+    update_penalty(&n,&h,200000);
+    jiffies=n.decay_at;
+    update_penalty(&n,&h,200000);
+    assert(!n.penalty && relaxations==2);
+    note_native(&n,4,200000);
+    assert(!clustered(&n));
+    // Four separate repeats qualify only the following head. The
+    // sliding history must also expire during active loss-free traffic.
+    for (int seq=5;seq<9;seq++) {
+        note_native(&other,seq,200000);
+        jiffies+=120;
+        note_native(&other,seq,200000);
+        assert(!clustered(&other));
+    }
+    note_native(&other,9,200000);
+    assert(clustered(&other) && !clustered(&n));
+    for (int seq=10;seq<26;seq++) note_native(&other,seq,200000);
+    assert(!clustered(&other));
+    jiffies=ULONG_MAX-10;
+    for (int k=0;k<5;k++) {
+        h.dsack_dups++;
+        update_penalty(&other,&h,200000);
+        other.last_dsack=h.dsack_dups;
+        assert(other.penalty==(k<3?k+1:3));
+        assert(time_before(jiffies,other.resume_at));
+        assert(other.resume_at-jiffies<=25600);
+        jiffies=other.resume_at;
+    }
+    assert(!n.penalty);
+    jiffies=0;
+    n=(struct repair){0};
     note_native(&n,h.snd_una,200000);
     note_native(&n,h.snd_una,200000);
     assert(!repeat_ready(&n,&h,false));

@@ -21,6 +21,11 @@ static LIST_HEAD(watches);
 static DEFINE_SPINLOCK(watch_lock);
 static void scan(struct work_struct *work);
 static DECLARE_DELAYED_WORK(watchdog, scan);
+static atomic_t sparse_skips = ATOMIC_INIT(0);
+static atomic_t backoff_skips = ATOMIC_INIT(0);
+static atomic_t early_acks = ATOMIC_INIT(0);
+static atomic_t retreats = ATOMIC_INIT(0);
+static atomic_t relaxations = ATOMIC_INIT(0);
 static atomic_t head_retries = ATOMIC_INIT(0);
 static atomic_t head_acked = ATOMIC_INIT(0);
 static atomic_t head_dsacks = ATOMIC_INIT(0);
@@ -43,6 +48,11 @@ static int copies_get(char *buf, const struct kernel_param *kp)
 }
 
 static const struct kernel_param_ops stats_ops = {.get = copies_get};
+module_param_cb(sparse_skips, &stats_ops, &sparse_skips, 0444);
+module_param_cb(backoff_skips, &stats_ops, &backoff_skips, 0444);
+module_param_cb(early_acks, &stats_ops, &early_acks, 0444);
+module_param_cb(retreats, &stats_ops, &retreats, 0444);
+module_param_cb(relaxations, &stats_ops, &relaxations, 0444);
 module_param_cb(head_retries, &stats_ops, &head_retries, 0444);
 module_param_cb(head_acked, &stats_ops, &head_acked, 0444);
 module_param_cb(head_dsacks, &stats_ops, &head_dsacks, 0444);
@@ -78,6 +88,10 @@ struct repair
     u8 native_count;
     u32 native_seq;
     unsigned long native_at;
+    u16 repeated, deep;
+    u8 penalty, rack_steps;
+    unsigned long resume_at, decay_at, early_until;
+    bool penalized;
     u32 feedback_seq, feedback_dsack;
     unsigned long feedback_until;
 };
@@ -139,6 +153,10 @@ static void note_native(struct repair *r, u32 seq, u32 rtt)
     if (!r->native_count || r->native_seq != seq ||
         time_after(jiffies, r->native_at + usecs_to_jiffies(4 * rtt)))
     {
+        if (time_after(jiffies, r->native_at + usecs_to_jiffies(32 * rtt)))
+            r->repeated = r->deep = 0;
+        r->repeated <<= 1;
+        r->deep <<= 1;
         r->native_seq = seq;
         r->native_count = 1;
         r->native_at = jiffies;
@@ -147,6 +165,9 @@ static void note_native(struct repair *r, u32 seq, u32 rtt)
     {
         if (r->native_count < 3)
             r->native_count++;
+        r->repeated |= 1;
+        if (r->native_count >= 3)
+            r->deep |= 1;
         r->native_at = jiffies;
     }
 }
@@ -155,6 +176,49 @@ static bool repeat_ready(const struct repair *r, const struct tcp_sock *tp, bool
 {
     return r->native_seq == tp->snd_una && r->native_count >= (shared ? 3 : 2) &&
            tp->sacked_out >= 32 && tp->snd_nxt - tp->snd_una >= tp->snd_wnd / 4;
+}
+
+// Ignore the current head when deciding whether losses are clustered.
+// One long-lived hole must never qualify itself for speculative repair.
+static bool clustered(const struct repair *r)
+{
+    unsigned int n = hweight16(r->repeated >> 1);
+
+    return n >= 4 || (n >= 2 && (r->deep >> 1));
+}
+
+static void quiet_down(struct repair *r, u32 rtt)
+{
+    if (r->penalty < 3)
+        r->penalty++;
+    r->resume_at = jiffies + usecs_to_jiffies((16U << r->penalty) * rtt);
+    r->decay_at = r->resume_at + usecs_to_jiffies(32 * rtt);
+    atomic_inc(&retreats);
+}
+
+static void update_penalty(struct repair *r, const struct tcp_sock *tp, u32 rtt)
+{
+    bool dsack = r->last_dsack != tp->dsack_dups;
+    bool reorder = tp->rack.reo_wnd_steps > 1 && tp->rack.reo_wnd_steps > r->rack_steps;
+    bool early = r->feedback && !r->penalized && after(tp->snd_una, r->feedback_seq) &&
+                 time_before(jiffies, r->early_until);
+
+    r->rack_steps = tp->rack.reo_wnd_steps;
+    if (early)
+        atomic_inc(&early_acks);
+    // A burst of duplicate reports from one episode costs one level.
+    if ((early || dsack || reorder) && (!r->penalty || time_after_eq(jiffies, r->resume_at)))
+    {
+        quiet_down(r, rtt);
+        if (r->feedback)
+            r->penalized = true;
+    }
+    else if (r->penalty && time_after_eq(jiffies, r->decay_at))
+    {
+        r->penalty--;
+        r->decay_at = jiffies + usecs_to_jiffies(32 * rtt);
+        atomic_inc(&relaxations);
+    }
 }
 
 // A REO timer is an explicit decision by RACK to wait for reordering.
@@ -227,6 +291,7 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     bool shared = ca->group && READ_ONCE(ca->group->members) > 1;
 
     sample_head(r, tp, rtt);
+    update_penalty(r, tp, rtt);
     hol = !timeout && repeat_ready(r, tp, shared) &&
           (repair_head(r, tp, rtt) || (r->blocked && r->una == tp->snd_una && r->stalled));
     if (r->feedback)
@@ -274,6 +339,13 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         return;
     if (r->seq != tp->snd_una || time_after(jiffies, r->expiry))
         goto discard;
+    if (hol && !clustered(r))
+        goto discard;
+    if (hol && r->penalty && time_before(jiffies, r->resume_at))
+    {
+        atomic_inc(&backoff_skips);
+        goto discard;
+    }
     if (hol)
     {
         // Space the backup away from the burst that lost the previous
@@ -377,6 +449,8 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         {
             r->next_head = jiffies + usecs_to_jiffies((shared ? 64 : 24) * rtt);
             r->feedback = true;
+            r->penalized = false;
+            r->early_until = jiffies + usecs_to_jiffies(rtt * 3 / 4);
             r->retried = false;
             r->feedback_seq = r->seq;
             r->feedback_dsack = tp->dsack_dups;
@@ -516,6 +590,21 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         return NF_ACCEPT;
     if (tp->bytes_acked - r->acked < (u64)len * 32 && !(r->attempts && r->una == seq))
         return NF_ACCEPT;
+    // Never withhold the independent timeout path for lack of history.
+    if (!inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss &&
+        repeat_ready(r, tp, ca->group && READ_ONCE(ca->group->members) > 1))
+    {
+        if (!clustered(r))
+        {
+            atomic_inc(&sparse_skips);
+            return NF_ACCEPT;
+        }
+        if (r->penalty && time_before(jiffies, r->resume_at))
+        {
+            atomic_inc(&backoff_skips);
+            return NF_ACCEPT;
+        }
+    }
     if (!inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss &&
         (!repeat_ready(r, tp, ca->group && READ_ONCE(ca->group->members) > 1) ||
          congested(tp) || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 || time_before(jiffies, r->cooldown) ||
