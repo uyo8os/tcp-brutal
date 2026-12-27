@@ -11,7 +11,7 @@ if [ ! -f guest/watch.ko ]; then
     cp watch/watch.ko guest/
 fi
 mkdir sixth
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} sixth/
+git -C "$PLUS" archive e2e5fb51d0e8491a8d26e00ab12b4955dc6be477 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C sixth
 sed -i 's/\r$//' sixth/*
 (cd sixth; make -j4)
 cp sixth/brutal.ko guest/sixth.ko

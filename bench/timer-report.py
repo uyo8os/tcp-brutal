@@ -19,7 +19,7 @@ def check(ok, label):
         raise ValueError(label)
 
 
-def read(path, profile):
+def read(path, profile, confirm=False):
     text = path.read_text()
     lines = text.splitlines()
     cut = profile in CUT
@@ -28,6 +28,8 @@ def read(path, profile):
     dev = "left" if mode == "ackcut" else "right"
     seeds = SEEDS[:3] if cut else SEEDS
     ccs = ("off", "sixth", "timer") if cut else tuple(VERSIONS)
+    if confirm:
+        ccs = ("timer", "confirm") if cut else ("off", "confirm")
     for token in ("COMPLETE", "RACK 1", "TIMING 3 20", f"PLAN 1000 1500 {mode} " + " ".join(seeds)):
         check(lines.count(token) == 1, (path, token))
     for error in ("BUG:", "WARNING:", "Oops:", "panic", "Call Trace:", "Out of memory", "RTNETLINK"):
@@ -67,11 +69,11 @@ def read(path, profile):
         elif kind in ("FLOW", "REPAIR", "ARMED"):
             check(parts[1:5] == [cc, "1000", mode, seed], line)
             if kind != "FLOW":
-                check(kind not in trial and (cc == "timer" or parts[5] == "0"), line)
+                check(kind not in trial and (cc in ("timer", "confirm") or parts[5] == "0"), line)
                 trial[kind] = int(parts[5])
                 continue
             row = dict(v.split("=") for v in parts[6:])
-            check(row.pop("ver") == VERSIONS[cc] and parts[5] not in trial["flows"], line)
+            check(row.pop("ver") == VERSIONS["timer" if cc == "confirm" else cc] and parts[5] not in trial["flows"], line)
             d = {k: int(v) for k, v in row.items()}
             check(d["rb"] == 131072 and 200 <= d["samples"] <= 401, line)
             check(0 <= d["gap"] <= 20000000 and 0 <= d["stall_us"] <= 20000000, line)
@@ -88,15 +90,15 @@ def read(path, profile):
                 check(trial["blackout"] and duration <= delta < duration + 500, delta)
             flows = trial["flows"]
             check(set(flows) == (set("1234") if mode == "multi" else {"1"}), trial)
-            if cc in ("off", "third", "fourth", "fifth", "sixth", "timer"):
+            if cc in ("off", "third", "fourth", "fifth", "sixth", "timer", "confirm"):
                 check("REPAIR" in trial, trial)
-            if cc in ("fourth", "fifth", "sixth", "timer"):
+            if cc in ("fourth", "fifth", "sixth", "timer", "confirm"):
                 check("ARMED" in trial, trial)
-            if cc in ("sixth", "timer"):
+            if cc in ("sixth", "timer", "confirm"):
                 check("TIMER" in trial, trial)
             stalls, rescue, probes = trial.get("TIMER", (0, 0, 0))
             copies, armed = trial.get("REPAIR", 0), trial.get("ARMED", 0)
-            check(0 <= rescue <= copies <= armed and (cc == "timer" or not (stalls or probes)), trial)
+            check(0 <= rescue <= copies <= armed and (cc in ("timer", "confirm") or not (stalls or probes)), trial)
             if mode == "multi":
                 peak = rises = None
             else:
@@ -124,20 +126,25 @@ def report(root, stream=None):
     if stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("profile", "cc", "seed") + FIELDS)
-    for mode in MAIN + CUT:
-        results = read(root / (mode + "8.txt"), mode)
-        print(f"\n## {mode}\n")
+    for mode, confirm in ([(m, False) for m in MAIN + CUT] +
+                          [(m, True) for m in MAIN + CUT[2:]]):
+        tag = ("confirm-" if confirm else "") + mode
+        results = read(root / (tag + "8.txt"), mode, confirm)
+        print(f"\n## {tag}\n")
         print("| CC | " + " | ".join(FIELDS) + " |")
         print("|---|" + "---:|" * len(FIELDS))
         for cc, runs in results.items():
             if stream:
                 for seed, row in runs.items():
-                    writer.writerow((mode, cc, seed) + tuple(round(v, 4) if v is not None else "" for v in row))
+                    writer.writerow((tag, cc, seed) + tuple(round(v, 4) if v is not None else "" for v in row))
             med = ["–" if col[0] is None else f"{median(col):.2f}" for col in zip(*runs.values())]
             print(f"| {cc} | " + " | ".join(med) + " |")
         print("\n| Pair | Higher Mbps | Shorter max gap | Less stalled time | Less RWND limited | Higher Mbps and shorter max gap |")
         print("|---|---:|---:|---:|---:|---:|")
-        for a, b in (("timer", "off"), ("timer", "sixth"), ("sixth", "off")):
+        comparisons = (("timer", "off"), ("timer", "sixth"), ("sixth", "off"))
+        if confirm:
+            comparisons = (("confirm", "off" if mode in MAIN else "timer"),)
+        for a, b in comparisons:
             pairs = [(r, results[b][s]) for s, r in results[a].items()]
             wins = [sum(x[i] < y[i] if i else x[i] > y[i] for x, y in pairs) for i in range(4)]
             wins.append(sum(x[0] > y[0] and x[1] < y[1] for x, y in pairs))

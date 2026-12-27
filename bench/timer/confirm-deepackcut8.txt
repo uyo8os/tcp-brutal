@@ -1,0 +1,97 @@
+MEMORY 31287 41719 62574
+TIMING 3 20
+PLAN 1000 1500 ackcut 1505 2111 2233
+net.ipv4.ip_forward = 1
+RACK 1
+START confirm 1000 ackcut 1505
+CUT left 8674120
+qdisc netem 8002: root refcnt 3 limit 20000 delay 100ms loss 100% rate 1Gbit seed 8514586536473117090
+ Sent 5099298 bytes 67933 pkt (dropped 2376, overlimits 0 requeues 0)
+RESTORE left 16704906
+FLOW confirm 1000 ackcut 1505 1 rb=131072 pauses=1 stall_us=7850507 bytes=957713504 gap=7850507 ack_ms=8469 backoff=4 frozen_us=8455458 reord=44675 sb=87040 sacked=90 holes=29 blocked=0 flight=30462 rwnd_us=0 snd_us=0 dsack=0 rto=4 ver=20008 rtt50=202831 rtt95=204411 retrans=5 sent=955637584 samples=374 wnd=60129280 cwnd=33187
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 7973
+qdisc netem 8001: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 1505
+ Sent 1113720148 bytes 735666 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR confirm 1000 ackcut 1505 0
+ARMED confirm 1000 ackcut 1505 4
+TIMER confirm 1505 1 0 17
+WATCH confirm 1505 16348 1 0 0
+START timer 1000 ackcut 1505
+CUT left 33455436
+qdisc netem 8002: root refcnt 3 limit 20000 delay 100ms loss 100% rate 1Gbit seed 8514586536473117090
+ Sent 14889150 bytes 198851 pkt (dropped 3920, overlimits 0 requeues 0)
+RESTORE left 41486590
+FLOW timer 1000 ackcut 1505 1 rb=131072 pauses=1 stall_us=7897225 bytes=980852672 gap=7897225 ack_ms=8472 backoff=4 frozen_us=8449802 reord=35560 sb=87040 sacked=50 holes=17 blocked=0 flight=30474 rwnd_us=0 snd_us=0 dsack=0 rto=4 ver=20008 rtt50=203266 rtt95=203609 retrans=5 sent=980679552 samples=376 wnd=60082176 cwnd=33179
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 7786
+qdisc netem 8003: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 1505
+ Sent 1163529018 bytes 768559 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR timer 1000 ackcut 1505 0
+ARMED timer 1000 ackcut 1505 4
+TIMER timer 1505 1 0 17
+WATCH timer 1505 17080 2 16936 1
+START timer 1000 ackcut 2111
+CUT left 58223862
+qdisc netem 8002: root refcnt 3 limit 20000 delay 100ms loss 100% rate 1Gbit seed 8514586536473117090
+ Sent 22573774 bytes 304831 pkt (dropped 5339, overlimits 0 requeues 0)
+RESTORE left 66250556
+FLOW timer 1000 ackcut 2111 1 rb=131072 pauses=1 stall_us=7835210 bytes=1009191984 gap=7835210 ack_ms=8300 backoff=4 frozen_us=8255154 reord=32470 sb=87040 sacked=46 holes=11 blocked=0 flight=30470 rwnd_us=0 snd_us=0 dsack=0 rto=4 ver=20008 rtt50=203075 rtt95=203301 retrans=5 sent=1008873120 samples=379 wnd=60162048 cwnd=33165
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 7742
+qdisc netem 8004: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 2111
+ Sent 1206881110 bytes 797181 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR timer 1000 ackcut 2111 0
+ARMED timer 1000 ackcut 2111 4
+TIMER timer 2111 1 0 17
+WATCH timer 2111 17714 1 0 0
+START confirm 1000 ackcut 2111
+CUT left 83002730
+qdisc netem 8002: root refcnt 3 limit 20000 delay 100ms loss 100% rate 1Gbit seed 8514586536473117090
+ Sent 31649464 bytes 428358 pkt (dropped 6855, overlimits 0 requeues 0)
+RESTORE left 91027174
+FLOW confirm 1000 ackcut 2111 1 rb=131072 pauses=1 stall_us=7879135 bytes=977733144 gap=7879135 ack_ms=8396 backoff=4 frozen_us=8346292 reord=34826 sb=87040 sacked=49 holes=10 blocked=0 flight=30460 rwnd_us=0 snd_us=0 dsack=0 rto=4 ver=20008 rtt50=202274 rtt95=204297 retrans=5 sent=976939744 samples=379 wnd=60035072 cwnd=33186
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 7606
+qdisc netem 8005: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 2111
+ Sent 1167164438 bytes 770959 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR confirm 1000 ackcut 2111 0
+ARMED confirm 1000 ackcut 2111 4
+TIMER confirm 2111 1 0 17
+WATCH confirm 2111 17199 1 0 0
+START confirm 1000 ackcut 2233
+CUT left 107788338
+qdisc netem 8002: root refcnt 3 limit 20000 delay 100ms loss 100% rate 1Gbit seed 8514586536473117090
+ Sent 40634496 bytes 550370 pkt (dropped 8502, overlimits 0 requeues 0)
+RESTORE left 115814252
+FLOW confirm 1000 ackcut 2233 1 rb=131072 pauses=4 stall_us=8610478 bytes=956486736 gap=7851191 ack_ms=8332 backoff=4 frozen_us=8290532 reord=33596 sb=87040 sacked=23355 holes=35 blocked=0 flight=30748 rwnd_us=0 snd_us=0 dsack=0 rto=4 ver=20008 rtt50=202077 rtt95=203825 retrans=1545 sent=959244608 samples=377 wnd=60127232 cwnd=33177
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 7338
+qdisc netem 8006: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 2233
+ Sent 1136716794 bytes 750841 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR confirm 1000 ackcut 2233 0
+ARMED confirm 1000 ackcut 2233 4
+TIMER confirm 2233 1 0 17
+WATCH confirm 2233 16671 1 0 0
+START timer 1000 ackcut 2233
+CUT left 132555960
+qdisc netem 8002: root refcnt 3 limit 20000 delay 100ms loss 100% rate 1Gbit seed 8514586536473117090
+ Sent 48679884 bytes 660596 pkt (dropped 9825, overlimits 0 requeues 0)
+RESTORE left 140574099
+FLOW timer 1000 ackcut 2233 1 rb=131072 pauses=1 stall_us=7876703 bytes=961514648 gap=7876703 ack_ms=8422 backoff=4 frozen_us=8411556 reord=35455 sb=87040 sacked=45 holes=12 blocked=0 flight=30479 rwnd_us=0 snd_us=0 dsack=0 rto=4 ver=20008 rtt50=202828 rtt95=203469 retrans=5 sent=961141720 samples=379 wnd=60131328 cwnd=33163
+PRESSURE s 0
+PRESSURE r 0
+TCP: inuse 0 orphan 1 tw 0 alloc 1 mem 8021
+qdisc netem 8007: root refcnt 3 limit 20000 delay 100ms rate 1Gbit seed 2233
+ Sent 1159033324 bytes 765580 pkt (dropped 0, overlimits 0 requeues 0)
+REPAIR timer 1000 ackcut 2233 0
+ARMED timer 1000 ackcut 2233 4
+TIMER timer 2233 1 0 17
+WATCH timer 2233 16976 1 0 0
+COMPLETE
+[  149.796886] reboot: Power down

@@ -8,6 +8,10 @@
 #include <net/ip.h>
 #include "brutal.h"
 
+static bool confirm_rto;
+module_param(confirm_rto, bool, 0444);
+MODULE_PARM_DESC(confirm_rto, "Allow one twice-confirmed rescue after repeated RTO despite historical reordering");
+
 static bool redundancy;
 module_param(redundancy, bool, 0444);
 MODULE_PARM_DESC(redundancy, "Protect selected IPv4 retransmits (experimental, default off)");
@@ -46,7 +50,7 @@ struct repair
     unsigned long progress, due, expiry, cooldown;
     u32 segs_in;
     u8 attempts, probes;
-    bool waiting;
+    bool waiting, confirmed_once;
     bool stalled;
 };
 
@@ -119,6 +123,7 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         r->delivered = tp->delivered;
         r->progress = jiffies;
         r->stalled = false;
+        r->confirmed_once = false;
     }
     if (r->last_dsack != tp->dsack_dups)
     {
@@ -160,11 +165,30 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         r->waiting = ask_peer(r, ca);
         return;
     }
-    // An expanded reordering window forbids DATA copies. A pure ACK
-    // query during RTO carries no repeated payload and cannot fill a hole.
-    if (tp->rack.mstamp >= r->sent_us || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 ||
+    // Any new DSACK, delivery evidence or congestion still cancels rescue.
+    if (tp->rack.mstamp >= r->sent_us || tp->rack.dsack_seen ||
         tp->dsack_dups != r->dsack || time_before(jiffies, r->cooldown) || congested(tp))
         goto discard;
+    // Only relax the historical reordering multiplier on explicit opt-in.
+    // Observe two separate inbound intervals without cumulative or SACK
+    // progress, with a fresh empty probe between them. This does not
+    // establish that the incoming packets were responses to our probes.
+    if (tp->rack.reo_wnd_steps > 1)
+    {
+        if (!confirm_rto || inet_csk(sk)->icsk_retransmits < 3 || r->attempts ||
+            !r->waiting || r->probes >= 24)
+            goto discard;
+        if (!r->confirmed_once)
+        {
+            r->segs_in = tp->segs_in;
+            r->probes++;
+            r->due = jiffies + usecs_to_jiffies(max_t(u32, 350000, 2 * rtt));
+            if (!ask_peer(r, ca))
+                goto discard;
+            r->confirmed_once = true;
+            return;
+        }
+    }
     // Never advance RACK, reset RTO or modify the retransmission tree.
     // Only a fresh kernel retry can supply another candidate.
     r->copy = NULL;
@@ -306,6 +330,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         u32 rtt = max_t(u32, tp->srtt_us >> 3, 20000);
         u32 delay = rtt + (r->stalled ? rtt / 8 : rtt / 3);
 
+        r->confirmed_once = false;
         r->waiting = false;
         r->seq = seq;
         r->dsack = tp->dsack_dups;
