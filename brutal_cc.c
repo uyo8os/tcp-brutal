@@ -92,8 +92,16 @@ void brutal_update_rate(struct sock *sk)
 
     // Keep recovery moving when several adjacent segments were lost.
     // No increase to the shared wire rate. Respect the configured gain.
-    if (!brutal->pressure && loss && brutal->burst)
-        cwnd += min_t(u64, cwnd / 4, brutal->burst);
+    if (!brutal->pressure && loss)
+    {
+        // v1 loss-proportional recovery room, bounded to 10%. Do not
+        // grant it when the peer's window is already the tighter limit.
+        u64 extra = min_t(u64, cwnd / 4, brutal->burst);
+
+        if ((u64)tp->snd_wnd > bdp && rtt <= base + base / 32)
+            extra = max(extra, div_u64(cwnd * min(loss, 50U), 500));
+        cwnd += extra;
+    }
 
     // In a group, cwnd and sk_pacing_rate are sized for the full group rate so
     // that a member can take all of it at any moment; the group clock decides
@@ -281,16 +289,12 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     {
         brutal->last_una = tp->snd_una;
         brutal->progress_us = (u32)tp->tcp_mstamp;
-        brutal->repaired = 0;
     }
 
     // Ignore invalid rate samples
     if (rs->delivered < 0 || rs->interval_us <= 0)
         return;
 
-    // One repair byte per 32 ACKed bytes, capped at two MSS of copies.
-    // Saturate in 64 bits before storing the bounded per-socket state.
-    brutal->credit = min_t(u64, (u64)tp->mss_cache * 64, brutal->credit + (u64)rs->acked_sacked * tp->mss_cache);
     if (rs->losses >= 2 || tp->lost_out > tp->retrans_out + 1)
         brutal->burst = min_t(u32, 128, max_t(u32, rs->losses, tp->lost_out));
     else if (rs->acked_sacked >= brutal->burst)

@@ -95,6 +95,11 @@ int main(int argc, char **argv)
     uint32_t rtt[SAMPLE_LIMIT], n = 0;
     unsigned long long stalled = 0;
     unsigned pauses = 0, sacked = 0, holes = 0, blocked = 0, inflight = 0;
+#ifdef TRACK_TIMER
+    unsigned ack_age = 0, backoff = 0;
+    uint64_t frozen = 0, last_change = start;
+    uint32_t delivered = 0;
+#endif
     struct tcp_info before = {0};
     struct pollfd p = {.fd = fd, .events = tx ? POLLOUT : POLLIN};
     // Keep sending through the receiver's deadline.
@@ -106,6 +111,13 @@ int main(int argc, char **argv)
         if (tx && t >= next && n < SAMPLE_LIMIT) {
             struct tcp_info info = sample(fd);
             if (!n) before = info;
+#ifdef TRACK_TIMER
+            if (info.tcpi_last_ack_recv > ack_age) ack_age = info.tcpi_last_ack_recv;
+            if (info.tcpi_backoff > backoff) backoff = info.tcpi_backoff;
+            if (!n || delivered != info.tcpi_delivered) last_change = t;
+            delivered = info.tcpi_delivered;
+            if (t - last_change > frozen) frozen = t - last_change;
+#endif
             if (info.tcpi_sacked > sacked) sacked = info.tcpi_sacked;
             if (info.tcpi_sacked > 0) holes++;
             if ((uint64_t)info.tcpi_unacked * info.tcpi_snd_mss >= info.tcpi_snd_wnd) blocked++;
@@ -131,7 +143,10 @@ int main(int argc, char **argv)
     if (tx) {
         struct tcp_info a = sample(fd);
         if (!n) return 5;
-        #ifdef TRACK_REORDER
+        #ifdef TRACK_TIMER
+        printf("ack_ms=%u backoff=%u frozen_us=%llu ", ack_age, backoff, (unsigned long long)frozen);
+#endif
+#ifdef TRACK_REORDER
         printf("reord=%u ", a.tcpi_reord_seen - before.tcpi_reord_seen);
 #endif
         printf("sb=%d sacked=%u holes=%u blocked=%u flight=%u rwnd_us=%llu snd_us=%llu dsack=%u rto=%u ",

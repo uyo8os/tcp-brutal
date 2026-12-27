@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 // Optional IPv4 repair of retransmissions. Never retain a pointer into
 // TCP's retransmit queue. The copy owns all packet data and a route ref.
-#include <linux/delay.h>
+#include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/netfilter_ipv4.h>
 #include <linux/workqueue.h>
@@ -13,7 +13,13 @@ module_param(redundancy, bool, 0444);
 MODULE_PARM_DESC(redundancy, "Protect selected IPv4 retransmits (experimental, default off)");
 
 #if IS_ENABLED(CONFIG_NETFILTER)
-static struct workqueue_struct *repair_wq;
+static LIST_HEAD(watches);
+static DEFINE_SPINLOCK(watch_lock);
+static void scan(struct work_struct *work);
+static DECLARE_DELAYED_WORK(watchdog, scan);
+static atomic_t probes = ATOMIC_INIT(0);
+static atomic_t stalls = ATOMIC_INIT(0);
+static atomic_t rescues = ATOMIC_INIT(0);
 static atomic_t pending = ATOMIC_INIT(0);
 static atomic_t copies = ATOMIC_INIT(0);
 static atomic_t candidates = ATOMIC_INIT(0);
@@ -24,19 +30,24 @@ static int copies_get(char *buf, const struct kernel_param *kp)
 }
 
 static const struct kernel_param_ops stats_ops = {.get = copies_get};
+module_param_cb(probes, &stats_ops, &probes, 0444);
+module_param_cb(stalls, &stats_ops, &stalls, 0444);
+module_param_cb(rescues, &stats_ops, &rescues, 0444);
 module_param_cb(copies, &stats_ops, &copies, 0444);
 module_param_cb(candidates, &stats_ops, &candidates, 0444);
 
 struct repair
 {
-    struct work_struct work;
+    struct list_head node;
     struct sock *sk;
     struct sk_buff *copy;
-    u32 seq;
-    u32 dsack;
-    u32 wait_us;
-    u64 sent_us;
-    unsigned long deadline;
+    u64 sent_us, acked;
+    u32 una, delivered, dsack, seq, last_dsack;
+    unsigned long progress, due, expiry, cooldown;
+    u32 segs_in;
+    u8 attempts, probes;
+    bool waiting;
+    bool stalled;
 };
 
 static bool congested(const struct tcp_sock *tp)
@@ -46,66 +57,201 @@ static bool congested(const struct tcp_sock *tp)
     return base == ~0U || (tp->srtt_us >> 3) > base + max_t(u32, 4000, base / 10);
 }
 
-// Rescue a stalled feedback clock only. Once RACK has observed a later
-// transmission, the native loss timer already has evidence to work with.
-// Never retain an skb from the retransmit tree across the unlock.
-static bool still_missing(struct sock *sk, const struct repair *r)
+// During RTO backoff the payload may already have arrived. Ask for a
+// current cumulative ACK first, using TCP keepalive sequence semantics.
+// Never truncate an authenticated TCP option or a segment carrying SACK.
+static bool ask_peer(struct repair *r, struct brutal *ca)
 {
-    const struct tcp_sock *tp = tcp_sk(sk);
-    const struct sk_buff *head = tcp_rtx_queue_head(sk);
-    const struct brutal *ca = inet_csk_ca(sk);
+    struct sock *sk = r->sk;
+    struct sk_buff *skb = skb_copy(r->copy, GFP_ATOMIC);
+    struct tcphdr *th;
+    struct iphdr *iph;
+    unsigned int len;
+    int status;
 
-    if (!head || !ca->repaired || ca->last_una != r->seq ||
-        TCP_SKB_CB(head)->seq != r->seq || !(TCP_SKB_CB(head)->sacked & TCPCB_SACKED_RETRANS) ||
-        (TCP_SKB_CB(head)->sacked & TCPCB_SACKED_ACKED))
+    if (!skb)
         return false;
-    // Fail closed on any DSACK, existing reordering adaptation, or a
-    // newer kernel retransmission. Never suppress genuine DSACK feedback.
-    return tp->dsack_dups == r->dsack && !tp->rack.dsack_seen && tp->rack.reo_wnd_steps <= 1 &&
-           tcp_skb_timestamp_us(head) <= r->sent_us &&
-           tp->rack.mstamp < r->sent_us && tp->retrans_out &&
-           !inet_csk(sk)->icsk_retransmits &&
-           (tp->snd_nxt - tp->snd_una) >= tp->snd_wnd - tp->snd_wnd / 8 &&
-           tp->rcv_nxt == ntohl(tcp_hdr(r->copy)->ack_seq);
+    th = tcp_hdr(skb);
+    len = th->doff * 4;
+    if (len != sizeof(*th) &&
+        (len != sizeof(*th) + TCPOLEN_TSTAMP_ALIGNED ||
+         ntohl(((const __be32 *)(th + 1))[0]) != 0x0101080a))
+    {
+        kfree_skb(skb);
+        return false;
+    }
+    skb_trim(skb, skb_transport_offset(skb) + len);
+    iph = ip_hdr(skb);
+    th->seq = htonl(r->seq - 1);
+    th->psh = th->cwr = th->ece = 0;
+    skb->ip_summed = CHECKSUM_NONE;
+    th->check = 0;
+    th->check = tcp_v4_check(len, iph->saddr, iph->daddr, csum_partial(th, len, 0));
+    skb_set_owner_w(skb, sk);
+    ca->replaying = 1;
+    status = ip_local_out(sock_net(sk), sk, skb);
+    ca->replaying = 0;
+    if (net_xmit_eval(status) != 0)
+        return false;
+    atomic_inc(&probes);
+    return true;
 }
 
-static void send_repair(struct work_struct *work)
+// Called under the socket lock. Use wall-clock ticks, not tcp_mstamp,
+// which may not advance at all during an ACK outage.
+static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
 {
-    struct repair *r = container_of(work, struct repair, work);
     struct sock *sk = r->sk;
-    struct tcp_sock *tp = tcp_sk(sk);
-    struct brutal *ca = inet_csk_ca(sk);
+    struct sk_buff *skb = r->copy;
+    const struct sk_buff *head;
+    u32 rtt = clamp_t(u32, tp->srtt_us >> 3, 20000, 500000);
+    int status;
+    bool timeout = inet_csk(sk)->icsk_retransmits != 0;
 
-    // Wait outside the socket lock and TCP path. The bounded workqueue
-    // is drained on unload, including sleeping workers.
-    usleep_range(r->wait_us, r->wait_us + 1000);
-    lock_sock(sk);
-    if (sk->sk_state == TCP_ESTABLISHED && inet_csk(sk)->icsk_ca_ops == &tcp_brutal_ops &&
-        !time_after(jiffies, r->deadline) && !congested(tp) &&
-        r->seq == tp->snd_una && tp->sacked_out && before(r->seq, tp->snd_nxt) &&
-        still_missing(sk, r) && skb_dst(r->copy) && skb_dst(r->copy) == __sk_dst_get(sk) && READ_ONCE(skb_dst(r->copy)->obsolete) <= 0)
+    if (r->una != tp->snd_una || r->delivered != tp->delivered)
     {
-        int status;
-
-        // Account the skb to the original socket and traverse LOCAL_OUT again.
-        // The socket lock serializes this guard with ordinary data sends.
-        skb_set_owner_w(r->copy, sk);
-        ca->replaying = 1;
-        status = ip_local_out(sock_net(sk), sk, r->copy);
-        if (net_xmit_eval(status) == 0)
+        if (r->una != tp->snd_una)
         {
-            ca->repair_sent = 1;
-            ca->repair_dsack = (u16)r->dsack;
-            atomic_inc(&copies);
+            r->attempts = 0;
+            r->probes = 0;
         }
-        ca->replaying = 0;
-        r->copy = NULL;
+        r->una = tp->snd_una;
+        r->delivered = tp->delivered;
+        r->progress = jiffies;
+        r->stalled = false;
     }
-    release_sock(sk);
-    kfree_skb(r->copy);
-    sock_put(sk);
-    kfree(r);
+    if (r->last_dsack != tp->dsack_dups)
+    {
+        r->cooldown = jiffies + usecs_to_jiffies(8 * rtt);
+        r->last_dsack = tp->dsack_dups;
+    }
+    if (!r->stalled && time_after_eq(jiffies, r->progress + usecs_to_jiffies(rtt + rtt / 4)))
+    {
+        r->stalled = true;
+        atomic_inc(&stalls);
+    }
+    if (!skb)
+        return;
+    if (r->seq != tp->snd_una || time_after(jiffies, r->expiry))
+        goto discard;
+    if (!r->stalled || time_before(jiffies, r->due))
+        return;
+
+    head = tcp_rtx_queue_head(sk);
+    if (!head || TCP_SKB_CB(head)->seq != r->seq ||
+        (TCP_SKB_CB(head)->sacked & TCPCB_SACKED_ACKED) ||
+        !(TCP_SKB_CB(head)->sacked & TCPCB_SACKED_RETRANS) ||
+        tcp_skb_timestamp_us(head) > r->sent_us || !tp->snd_wnd ||
+        tp->rcv_nxt != ntohl(tcp_hdr(skb)->ack_seq) ||
+        !skb_dst(skb) || skb_dst(skb) != __sk_dst_get(sk) || READ_ONCE(skb_dst(skb)->obsolete) > 0)
+        goto discard;
+    if (!timeout && (!tp->sacked_out || tp->snd_nxt - tp->snd_una < tp->snd_wnd / 2))
+        goto discard;
+
+    // Distinguish silence from a peer that still reports the same gap.
+    // Leave the native RTO schedule intact even if the reverse path is down.
+    if (timeout && (!r->waiting || tp->segs_in == r->segs_in))
+    {
+        if (r->probes >= 24)
+            goto discard;
+        r->segs_in = tp->segs_in;
+        r->probes++;
+        r->due = jiffies + usecs_to_jiffies(max_t(u32, 350000, 2 * rtt));
+        r->waiting = ask_peer(r, ca);
+        return;
+    }
+    // An expanded reordering window forbids DATA copies. A pure ACK
+    // query during RTO carries no repeated payload and cannot fill a hole.
+    if (tp->rack.mstamp >= r->sent_us || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 ||
+        tp->dsack_dups != r->dsack || time_before(jiffies, r->cooldown) || congested(tp))
+        goto discard;
+    // Never advance RACK, reset RTO or modify the retransmission tree.
+    // Only a fresh kernel retry can supply another candidate.
+    r->copy = NULL;
+    r->attempts++;
+    r->acked = tp->bytes_acked;
+    skb_set_owner_w(skb, sk);
+    ca->replaying = 1;
+    status = ip_local_out(sock_net(sk), sk, skb);
+    if (net_xmit_eval(status) == 0)
+    {
+        atomic_inc(&copies);
+        if (timeout)
+            atomic_inc(&rescues);
+    }
+    ca->replaying = 0;
+    return;
+discard:
+    kfree_skb(skb);
+    r->copy = NULL;
+}
+
+static void scan(struct work_struct *work)
+{
+    LIST_HEAD(batch);
+    LIST_HEAD(keep);
+    struct repair *r, *tmp;
+
+    spin_lock_bh(&watch_lock);
+    list_splice_init(&watches, &batch);
+    spin_unlock_bh(&watch_lock);
+    list_for_each_entry_safe(r, tmp, &batch, node)
+    {
+        struct sock *sk = r->sk;
+        struct brutal *ca = inet_csk_ca(sk);
+
+        list_del(&r->node);
+        lock_sock(sk);
+        if (inet_csk(sk)->icsk_ca_ops == &tcp_brutal_ops && ca->watch == r)
+        {
+            if (sk->sk_state == TCP_ESTABLISHED && tcp_sk(sk)->packets_out)
+            {
+                inspect(r, ca, tcp_sk(sk));
+                list_add_tail(&r->node, &keep);
+                release_sock(sk);
+                continue;
+            }
+            ca->watch = NULL;
+        }
+        release_sock(sk);
+        kfree_skb(r->copy);
+        sock_put(sk);
+        kfree(r);
+        atomic_dec(&pending);
+    }
+    spin_lock_bh(&watch_lock);
+    list_splice_tail(&keep, &watches);
+    if (!list_empty(&watches))
+        schedule_delayed_work(&watchdog, msecs_to_jiffies(20));
+    spin_unlock_bh(&watch_lock);
+}
+
+static struct repair *track(struct sock *sk, struct brutal *ca, struct tcp_sock *tp)
+{
+    struct repair *r;
+
+    if (atomic_inc_return(&pending) > 4096)
+        goto skip;
+    r = kzalloc(sizeof(*r), GFP_ATOMIC);
+    if (!r || !refcount_inc_not_zero(&sk->sk_refcnt))
+    {
+        kfree(r);
+        goto skip;
+    }
+    r->sk = sk;
+    r->una = tp->snd_una;
+    r->delivered = tp->delivered;
+    r->last_dsack = tp->dsack_dups;
+    r->progress = r->cooldown = jiffies;
+    ca->watch = r;
+    spin_lock_bh(&watch_lock);
+    list_add_tail(&r->node, &watches);
+    schedule_delayed_work(&watchdog, msecs_to_jiffies(20));
+    spin_unlock_bh(&watch_lock);
+    return r;
+skip:
     atomic_dec(&pending);
+    return NULL;
 }
 
 static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const struct nf_hook_state *state)
@@ -121,7 +267,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     // conntrack and NAT. Ignore non-socket traffic, fragments and aggregates.
     if (!sk || sk != skb->sk || !sk_fullsock(sk) || sk->sk_protocol != IPPROTO_TCP ||
         sk->sk_family != AF_INET || sk->sk_state != TCP_ESTABLISHED ||
-        inet_csk(sk)->icsk_ca_ops != &tcp_brutal_ops || skb_is_gso(skb) ||
+        inet_csk(sk)->icsk_ca_ops != &tcp_brutal_ops ||
         ip_hdr(skb)->protocol != IPPROTO_TCP || ip_is_fragment(ip_hdr(skb)) ||
         !skb_dst(skb) || dst_xfrm(skb_dst(skb)) || skb_transport_offset(skb) + sizeof(*th) > skb_headlen(skb))
         return NF_ACCEPT;
@@ -135,50 +281,42 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     seq = ntohl(th->seq);
     len = skb->len - skb_transport_offset(skb) - th->doff * 4;
     ca = inet_csk_ca(sk);
-    // Arm at retransmit time, before the window is exhausted. Prefer
-    // a run of losses or a hole that has already blocked several ACKs.
-    // Once a copy is followed by DSACK, leave this socket to Linux.
-    if (ca->repair_sent && ca->repair_dsack != (u16)tp->dsack_dups)
+    if (ca->replaying || !tp->snd_wnd || !len)
         return NF_ACCEPT;
-    if (!tp->snd_wnd || tp->snd_nxt - tp->snd_una < tp->snd_wnd / 2 ||
-        (tp->lost_out < 2 && (u32)(tp->tcp_mstamp - ca->progress_us) < (tp->srtt_us >> 5)))
-        return NF_ACCEPT;
-    if (seq != tp->snd_una || !tp->sacked_out || ca->last_una != seq ||
-        ca->repaired || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 ||
+    r = ca->watch;
+    if (!r)
+        r = track(sk, ca, tp);
+    if (!r || skb_is_gso(skb) || len > tp->mss_cache || seq != tp->snd_una || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt) ||
         !tp->srtt_us || (tp->srtt_us >> 3) > 500000)
         return NF_ACCEPT;
-    if (ca->replaying || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt) ||
-        before(seq, tp->snd_una) || !tp->lost_out || congested(tp) ||
-        ca->credit < len * 32 || len > tp->mss_cache)
+    if (r->una == seq && r->attempts >= 3)
+        return NF_ACCEPT;
+    if (tp->bytes_acked - r->acked < (u64)len * 32 && !(r->attempts && r->una == seq))
+        return NF_ACCEPT;
+    if (!inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss &&
+        (congested(tp) || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 || time_before(jiffies, r->cooldown) ||
+         !tp->sacked_out || !tp->lost_out || tp->snd_nxt - seq < tp->snd_wnd / 2))
         return NF_ACCEPT;
 
-    if (atomic_inc_return(&pending) > 256)
-        goto skip;
-    r = kmalloc(sizeof(*r), GFP_ATOMIC);
-    if (!r)
-        goto skip;
+    kfree_skb(r->copy);
     skb_dst_force(skb);
     r->copy = skb_dst(skb) ? skb_copy(skb, GFP_ATOMIC) : NULL;
-    if (!r->copy || !refcount_inc_not_zero(&sk->sk_refcnt))
+    if (r->copy)
     {
-        kfree_skb(r->copy);
-        kfree(r);
-        goto skip;
+        u32 rtt = max_t(u32, tp->srtt_us >> 3, 20000);
+        u32 delay = rtt + (r->stalled ? rtt / 8 : rtt / 3);
+
+        r->waiting = false;
+        r->seq = seq;
+        r->dsack = tp->dsack_dups;
+        r->sent_us = max_t(u64, tp->tcp_mstamp, div_u64(tp->tcp_wstamp_ns, NSEC_PER_USEC));
+        r->due = jiffies + usecs_to_jiffies(delay);
+        r->expiry = r->due + (inet_csk(sk)->icsk_ca_state == TCP_CA_Loss ||
+                                      inet_csk(sk)->icsk_retransmits
+                                  ? 6 * HZ
+                                  : usecs_to_jiffies(max_t(u32, 80000, rtt)));
+        atomic_inc(&candidates);
     }
-    ca->repaired = 1;
-    ca->credit -= len * 32;
-    r->seq = seq;
-    r->sk = sk;
-    atomic_inc(&candidates);
-    r->dsack = tp->dsack_dups;
-    r->sent_us = max_t(u64, tp->tcp_mstamp, div_u64(tp->tcp_wstamp_ns, NSEC_PER_USEC));
-    r->wait_us = max_t(u32, 10000, (tp->srtt_us >> 3) + max_t(u32, 4000, tp->srtt_us >> 6));
-    r->deadline = jiffies + usecs_to_jiffies(r->wait_us + 15000);
-    INIT_WORK(&r->work, send_repair);
-    queue_work(repair_wq, &r->work);
-    return NF_ACCEPT;
-skip:
-    atomic_dec(&pending);
     return NF_ACCEPT;
 }
 
@@ -203,26 +341,24 @@ static struct pernet_operations repair_net = {.init = install_hook, .exit = remo
 
 int brutal_repair_init(void)
 {
-    int ret;
-
-    if (!redundancy)
-        return 0;
-    repair_wq = alloc_workqueue("brutal_repair", WQ_UNBOUND, 32);
-    if (!repair_wq)
-        return -ENOMEM;
-    ret = register_pernet_subsys(&repair_net);
-    if (ret)
-        destroy_workqueue(repair_wq);
-    return ret;
+    return redundancy ? register_pernet_subsys(&repair_net) : 0;
 }
 
 void brutal_repair_exit(void)
 {
-    if (redundancy)
+    struct repair *r, *tmp;
+
+    if (!redundancy)
+        return;
+    unregister_pernet_subsys(&repair_net);
+    synchronize_net();
+    cancel_delayed_work_sync(&watchdog);
+    list_for_each_entry_safe(r, tmp, &watches, node)
     {
-        unregister_pernet_subsys(&repair_net);
-        synchronize_net();
-        destroy_workqueue(repair_wq);
+        list_del(&r->node);
+        kfree_skb(r->copy);
+        sock_put(r->sk);
+        kfree(r);
     }
 }
 #else

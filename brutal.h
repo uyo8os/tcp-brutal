@@ -12,7 +12,7 @@
 
 #define BRUTAL_VERSION_MAJOR 2
 #define BRUTAL_VERSION_MINOR 0
-#define BRUTAL_VERSION_PATCH 7
+#define BRUTAL_VERSION_PATCH 8
 #define BRUTAL_VERSION ((BRUTAL_VERSION_MAJOR << 16) | (BRUTAL_VERSION_MINOR << 8) | BRUTAL_VERSION_PATCH)
 
 #define TCP_BRUTAL_PARAMS 23301  // setsockopt/getsockopt: struct brutal_params
@@ -68,16 +68,13 @@ struct brutal
     u64 resv_bytes;      // 0: no outstanding reservation
     u64 resv_bytes_sent; // tp->bytes_sent when reserved
 
-    u32 credit; // acknowledged bytes available for repair
+    struct repair *watch; // owned by the periodic scanner
     u8 replaying;
     u8 pressure; // percentage of reduction from configured rate
     u16 burst;   // temporary recovery allowance in segments
     u32 epoch;
     u32 last_una;
     u32 progress_us;
-    u8 repair_sent;
-    u8 repaired;
-    u16 repair_dsack;
     struct brutal_pkt_info slots[PKT_INFO_SLOTS];
 };
 

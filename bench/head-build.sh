@@ -4,7 +4,7 @@ set -euo pipefail
 export KERNEL_DIR
 bash "$PLUS/bench/long-build.sh"
 mkdir fifth
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} fifth/
+git -C "$PLUS" archive 03c9c345cefdcb8e8574d0fb7d1c485ca9033afd brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C fifth
 sed -i 's/\r$//' fifth/*
 (cd fifth; make -j4)
 cp fifth/brutal.ko guest/fifth.ko
