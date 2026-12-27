@@ -735,7 +735,7 @@ kmod_setup_autoload() {
   local _module="$1"
 
   echo -n "Enabling auto load kernel module $_module on system boot ... "
-  if echo "$_module" > "/etc/modules-load.d/$_module.conf"; then
+  if mkdir -p /etc/modules-load.d && echo "$_module" > "/etc/modules-load.d/$_module.conf"; then
     echo "ok"
   else
     warning "Failed to enable auto load $_module on system boot."
