@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run in a disposable Debian trixie build container with v2.0.16 installed.
+# Run in a disposable Debian trixie build container with v2.0.17 installed.
 # Usage: bash bench/live16.sh /path/to/uncompressed/brutal.ko
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

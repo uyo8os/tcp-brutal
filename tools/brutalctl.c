@@ -367,7 +367,7 @@ static int current_mask(void)
     char buf[32];
     if (read_value("parameters/features", buf, sizeof(buf)) < 0)
         return -1;
-    if (strlen(buf) != 1 || !strchr("012367", buf[0]))
+    if (strlen(buf) != 1 || !strchr("01234567", buf[0]))
     {
         errno = EINVAL;
         return -1;
@@ -406,8 +406,6 @@ static int saved_mask(void)
     close(fd);
     for (int mask = 0; mask <= 7; mask++)
     {
-        if (mask == 4 || mask == 5)
-            continue;
         if (n == format_config(expected, sizeof(expected), mask) && !memcmp(expected, line, n))
             return mask;
     }
@@ -516,14 +514,8 @@ static int feature_cmd(int which, const char *action)
             goto done;
         }
         int target = on ? runtime | (1 << which) : runtime & ~(1 << which);
-        if (which == 2 && on)
-            target |= 2;
-        if (which == 1 && !on)
-            target &= ~4;
         if (save_features(runtime, target, dir))
             goto done;
-        if ((target ^ runtime) & ~(1 << which))
-            puts(on ? "Enabled redundancy for confirm" : "Disabled confirm with redundancy");
         saved = runtime = target;
         which = -1;
     }

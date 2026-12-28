@@ -13,6 +13,8 @@ static bool confirm_rto;
 module_param(confirm_rto, bool, 0444);
 MODULE_PARM_DESC(confirm_rto, "Allow one twice-confirmed rescue after repeated RTO despite historical reordering");
 
+// Hooks and the watchdog are shared, but neither policy enables the other.
+static bool repair_active;
 static bool redundancy;
 module_param(redundancy, bool, 0444);
 MODULE_PARM_DESC(redundancy, "Protect selected IPv4 retransmits (experimental, default off)");
@@ -530,6 +532,9 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         return discard_copy(r, D_advanced);
     if (time_after(jiffies, r->expiry))
         return discard_copy(r, D_expired);
+    // Recheck queued candidates after a live switch, before probing or sending.
+    if (!redundancy && (!timeout || tp->rack.reo_wnd_steps <= 1))
+        return discard_copy(r, D_confirm_required);
     hol = !timeout && repeat_ready(r, tp, shared) && severe_history(r, shared);
     ordinary = hol && !shared && clustered(r) && repair_head(r, tp, rtt) &&
                (!r->penalty || time_after_eq(jiffies, r->resume_at)) && time_after_eq(jiffies, r->next_head);
@@ -738,7 +743,7 @@ static void scan(struct work_struct *work)
                 (r->copy || r->feedback || r->penalty || time_before(jiffies, r->idle)))
             {
                 mutex_lock(&inspect_lock);
-                if (READ_ONCE(redundancy))
+                if (READ_ONCE(repair_active))
                     inspect(r, ca, tcp_sk(sk));
                 mutex_unlock(&inspect_lock);
                 list_add_tail(&r->node, &keep);
@@ -756,7 +761,7 @@ static void scan(struct work_struct *work)
     }
     spin_lock_bh(&watch_lock);
     list_splice_tail(&keep, &watches);
-    if (READ_ONCE(redundancy) && !list_empty(&watches))
+    if (READ_ONCE(repair_active) && !list_empty(&watches))
         schedule_delayed_work(&watchdog, msecs_to_jiffies(20));
     spin_unlock_bh(&watch_lock);
 }
@@ -803,7 +808,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
 
     // This hook runs synchronously in the local TCP output path, before
     // conntrack and NAT. Ignore non-socket traffic, fragments and aggregates.
-    if (!READ_ONCE(redundancy) || !sk || sk != skb->sk || !sk_fullsock(sk) || sk->sk_protocol != IPPROTO_TCP ||
+    if (!READ_ONCE(repair_active) || !sk || sk != skb->sk || !sk_fullsock(sk) || sk->sk_protocol != IPPROTO_TCP ||
         sk->sk_family != AF_INET || sk->sk_state != TCP_ESTABLISHED ||
         inet_csk(sk)->icsk_ca_ops != &tcp_brutal_ops ||
         ip_hdr(skb)->protocol != IPPROTO_TCP || ip_is_fragment(ip_hdr(skb)) ||
@@ -819,6 +824,8 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     seq = ntohl(th->seq);
     len = skb->len - skb_transport_offset(skb) - th->doff * 4;
     ca = inet_csk_ca(sk);
+    if (!READ_ONCE(redundancy) && (!inet_csk(sk)->icsk_retransmits || tp->rack.reo_wnd_steps <= 1))
+        return NF_ACCEPT;
     if (ca->replaying || !len)
         return NF_ACCEPT;
     // Allocate a watcher only on a native head retry, never on fresh data.
@@ -949,9 +956,9 @@ void brutal_repair_exit(void)
 {
     struct repair *r, *tmp;
 
-    if (!redundancy)
+    if (!repair_active)
         return;
-    WRITE_ONCE(redundancy, false);
+    WRITE_ONCE(repair_active, false);
     unregister_pernet_subsys(&repair_net);
     synchronize_net();
     cancel_delayed_work_sync(&watchdog);
@@ -999,22 +1006,23 @@ static int features_set(const char *val, const struct kernel_param *kp)
     unsigned int mask;
     int err = 0;
 
-    if (kstrtouint(val, 10, &mask) || mask > 7 || ((mask & 4) && !(mask & 2)))
+    if (kstrtouint(val, 10, &mask) || mask > 7)
         return -EINVAL;
     // The legacy bool parameters handle module loading, including older DKMS versions.
     if (READ_ONCE(THIS_MODULE->state) != MODULE_STATE_LIVE || !try_module_get(THIS_MODULE))
         return -EBUSY;
-    if ((mask & 2) && !redundancy)
+    if ((mask & 6) && !repair_active)
     {
         err = start_repair();
         if (err)
             goto out;
     }
-    if (!(mask & 2) && redundancy)
+    if (!(mask & 6) && repair_active)
         brutal_repair_exit();
     mutex_lock(&inspect_lock);
     confirm_rto = !!(mask & 4);
     WRITE_ONCE(redundancy, !!(mask & 2));
+    WRITE_ONCE(repair_active, !!(mask & 6));
     WRITE_ONCE(window_guard, !!(mask & 1));
     mutex_unlock(&inspect_lock);
 out:
@@ -1028,7 +1036,6 @@ MODULE_PARM_DESC(features, "Runtime only: window=1, redundancy=2, confirm=4");
 
 int brutal_repair_init(void)
 {
-    if (confirm_rto)
-        redundancy = true;
-    return redundancy ? start_repair() : 0;
+    repair_active = redundancy || confirm_rto;
+    return repair_active ? start_repair() : 0;
 }

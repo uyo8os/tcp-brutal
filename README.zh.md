@@ -2,33 +2,94 @@
 
 TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算法在 TCP 上的实现，以 Linux 内核模块的形式提供。关于 Brutal 算法本身的详细说明，请参阅 [Hysteria 文档](https://hysteria.network/zh/docs/advanced/Full-Server-Config/#_6)。
 
-[v2.0.14 断流恢复和补发诊断](bench/GUARD.zh.md)
+[安装和地址规则](#快速开始) · [开关速查](#brutalctl-开关速查) · [升级与回滚](RELEASE.zh.md) · [English](README.md)
 
-[v2.0.13 分级退让和紧急恢复测试](bench/URGENT.zh.md) · [完整对照表](bench/urgent/summary.md)
+## brutalctl 开关速查
 
-[v2.0.12 实验版逐连接退让与交付验证](bench/BACKOFF.zh.md) · [全版本对比](bench/backoff/summary.md)
+先运行 `sudo brutalctl status`，看第一行的**已加载模块版本**。以下命令在服务器上执行，已是 root 时可省略 sudo。
 
-[v2.0.11 实验版接收端包级观测与实际交付](bench/ARRIVAL.zh.md) · [全版本对比](bench/arrival/summary.md)
+| 版本 | 执行 `confirm on` | 执行 `redundancy off` |
+| --- | --- | --- |
+| v2.0.16 | 同时开启冗余 | 同时关闭双重确认 |
+| v2.0.17 起 | 只开启双重确认 | 只关闭冗余 |
 
-[v2.0.10 实验版原生重传与 RACK 跟踪](bench/FOCUS.zh.md) · [全版本对比](bench/focus/summary.md)
+**v2.0.16 无法单开双重确认。** 独立控制需要工具和已加载模块都升级到 v2.0.17 或更新版本。升级保留原来的值，之前两个都开，升级后仍会两个都开。若 DKMS 已更新但第一行仍显示旧版本，请安排维护重启，不要强制卸载正在使用的模块。
 
-[v2.0.9 累计 ACK、SACK 双进度检测与试用说明](bench/DUAL.zh.md) · [逐组统计](bench/dual/summary.md)
+### 开启、关闭、查看
 
-[v2.0.8 独立停顿检测与超时恢复](bench/TIMER.zh.md) · [对照数据](bench/timer/summary.md)
+新装默认全关。开关影响本机已使用 Brutal 的新旧连接，不会自动把 BBR 或其他 TCP 连接改成 Brutal。切换无需断开连接、重启服务或修改 sysctl。
 
-[v2.0.7 队首重传与接收窗口长测](bench/HEAD.zh.md) · [统计和 RACK 观测](bench/head/summary.md)
+| 功能 | 开启 | 关闭 | 查看 |
+| --- | --- | --- | --- |
+| 自适应接收窗口保护 | `brutalctl window on` | `brutalctl window off` | `brutalctl window status` |
+| 选择性冗余重发 | `brutalctl redundancy on` | `brutalctl redundancy off` | `brutalctl redundancy status` |
+| 双重确认恢复 | `brutalctl confirm on` | `brutalctl confirm off` | `brutalctl confirm status` |
 
-[v2.0.6 千兆长测与选择性重发](bench/LONG.zh.md) · [分组数据](bench/long/summary.md)
+**只开双重确认**（v2.0.17 起）。从任意初始状态执行以下命令。
 
-[v2.0.5 千兆丢包与停顿复测](bench/LOSS.zh.md) · [各组原始统计](bench/loss/summary.md)
+```bash
+sudo brutalctl window off
+sudo brutalctl redundancy off
+sudo brutalctl confirm on
+sudo brutalctl status
+```
 
-[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) 基于 TCP Brutal 2.0.2 开发，处于实验阶段。详见 [2.0.4 弱网测试](bench/WAN.zh.md)和 [2.0.3 基线](bench/README.md)。IPv4 选择性重发处于实验阶段，默认关闭。在线安装默认使用正式版并校验 SHA256。Beta 需要明确指定版本，详见[手动发布、升级和回滚](RELEASE.zh.md)。
+应看到如下状态。此时允许通过双重确认的超时恢复补发，普通冗余保持关闭。
 
-**English: [README.md](README.md)**
+```text
+Feature        running    saved by brutalctl
+window         off        off
+redundancy     off        off
+confirm        on         on
+```
 
-> **v2 新特性：** TCP Brutal 不再需要上层应用专门适配。只需为某个目标地址设置一次速率，任何程序、任何基于 TCP 的协议，所有连向该地址的连接都会自动使用 Brutal。不必哀求开发者支持，现在你就能用！
+**关闭所有额外补发，保留窗口保护现状**（两个版本都适用）。
 
-https://github.com/user-attachments/assets/ba5f938b-265a-49a5-8b60-ce7efac0c6e2
+```bash
+sudo brutalctl confirm off
+sudo brutalctl redundancy off
+sudo brutalctl status
+```
+
+**全部关闭**（两个版本都适用）。
+
+```bash
+sudo brutalctl confirm off
+sudo brutalctl redundancy off
+sudo brutalctl window off
+sudo brutalctl status
+```
+
+### 哪些情况值得开启
+
+| 现象 | 建议 | 如何判断 |
+| --- | --- | --- |
+| 单线程慢、视频分段加载卡顿，尤其是高延迟且接收窗口受限 | 先关两个恢复开关，再执行 `brutalctl window on` | 它在后续速率更新时调整发送节奏，无法扩大客户端缓冲。对比同一视频的缓冲时间和单流速度。 |
+| IPv4 队首数据反复重传仍丢失，线路有带宽余量 | 先单独试 `brutalctl redundancy on` | 只保护符合条件的重传。若额外流量增加但卡顿没改善，关闭它。 |
+| 连续重传超时，历史 RACK 重排记录仍阻碍恢复 | 试上面的「只开双重确认」 | 只有两次检查都满足条件才允许超时补发。当前重排或重复确认仍可能阻止补发。 |
+| 线路稳定、排队严重、带宽已满或高并发 | 先保持两个恢复开关关闭 | 一次只改一个变量，避免额外流量加重排队。 |
+
+### 怎么知道是否生效
+
+1. **看开关**。运行 `sudo brutalctl status`。`running` 是现在的状态，`saved by brutalctl` 是工具保存的值。`unset` 表示未保存，`unrecognized` 表示文件无法识别，工具会拒绝覆盖。
+2. **看连接**。`Module references 0` 表示采样时模块引用数为零。保持客户端持续下载，同时在入口执行 `sudo ss -tin`，对照客户端 IP 和入口端口，看对应连接的拥塞控制算法是否为 `brutal`。若始终是 `bbr` 或 `cubic`，检查应用的套接字设置或下方的地址规则。引用数不等于用户数。
+3. **看恢复事件**。下载前后各执行一次 `sudo brutalctl stats`，比较增量。开关为 on 只表示允许触发。没有匹配的 IPv4 重传、只开窗口保护或当前没有流量时，恢复统计可以全为 0。
+
+| 字段 | 含义 |
+| --- | --- |
+| `pending` | 当前正在跟踪的连接数，两个恢复开关都关闭时清空 |
+| `head_retries` / `candidates` | 跟踪逻辑观察到的原生队首重传 / 纳入保护的候选 |
+| `copies` / `head_copies` | 实际补发 / 其中的队首补发 |
+| `emergencies` / `rescues` | 紧急补发 / 超时补发。后者包含多种超时路径，不能单独证明双重确认成功 |
+| `probes` / `stalls` | 发出的探测 / 检测到的停顿 |
+| `head_dsacks` / `retreats` | 关联的重复确认信号 / 退让次数 |
+| `rack_skips` / `watch_skips` | 因 RACK 保护跳过 / 未能建立跟踪 |
+
+除 `pending` 外，以上计数从模块加载起累计，切换不会清零。实际补发不保证客户端更早收到数据，DSACK 也不能直接换算为晚到率。
+
+### 重启和升级后怎么检查
+
+每次成功切换都会保存三个当前值到 `/etc/modprobe.d/zz-brutalctl.conf`，无需另执行保存命令。正常通过 modprobe 加载时恢复，DKMS 升级保留文件。重启后再运行 `sudo brutalctl status` 对比两列。若不一致，检查其他手写的 `options brutal` 行是否冲突，以及是否绕过 modprobe 使用了 insmod。此文件只保存开关，不保存路由或限速规则。
 
 ## 快速开始
 
@@ -99,31 +160,6 @@ python client.py -p 1234 example.com 50
 ```
 
 示例程序会直接与内核模块通信，因此即使没有配置规则也能工作。**如果已经为客户端地址配置了规则，则以规则中的速率为准。**
-
-## v2.0.16 实时开关与恢复统计
-
-新装默认全部关闭。先用 `sudo brutalctl status` 核对正在运行的模块版本。工具和已加载模块都需要 v2.0.16 或更新版本。若 DKMS 已升级但内核仍在运行旧版，请安排维护重启，避免强制卸载占用中的模块。完成升级后切换功能无需卸载、断开连接或修改 sysctl。
-
-| 功能 | 开启 | 关闭 | 建议试用场景 |
-| --- | --- | --- | --- |
-| 自适应接收窗口保护 | `sudo brutalctl window on` | `sudo brutalctl window off` | 单流高延迟、接收窗口受限、视频分段加载停顿时优先单独试用。按对端通告窗口调节发送节奏，不扩大客户端缓冲。 |
-| 选择性冗余重发 | `sudo brutalctl redundancy on` | `sudo brutalctl redundancy off` | IPv4 队首原生重传反复丢失、链路仍有余量时试用。拥塞、流量敏感或高并发时先保持关闭。 |
-| 双重确认恢复 | `sudo brutalctl confirm on` | `sudo brutalctl confirm off` | 连续重传超时且历史 RACK 重排状态阻碍恢复时试用。两次检查满足条件才允许额外恢复，不修改系统 RACK 设置。 |
-
-`confirm on` 自动开启 `redundancy`，`redundancy off` 同时关闭 `confirm`。单独关闭 `confirm` 保留冗余。窗口保护独立。要全部关闭，依次执行 `sudo brutalctl redundancy off` 和 `sudo brutalctl window off`。
-
-开关作用于本机使用 Brutal 的已有和新连接，不会把其他 TCP 连接切换到 Brutal。窗口保护在后续速率更新时生效。开启冗余后从后续符合条件的 IPv4 重传开始跟踪，关闭会清理待处理项。内核缺少所需支持时开启会报错。
-
-```sh
-sudo brutalctl status              # 版本、模块引用数、三个开关和恢复统计
-sudo brutalctl window status       # 单项，也可换成 redundancy 或 confirm
-sudo brutalctl stats               # 仅恢复统计
-```
-
-- `running` 是实际状态，`saved by brutalctl` 是工具保存的配置。`unset` 表示尚未保存，`unrecognized` 表示无法识别，工具会拒绝覆盖。模块引用数不等于用户数。
-- 每次成功切换都会把三个开关一起保存到 `/etc/modprobe.d/zz-brutalctl.conf`。正常通过 modprobe 加载时恢复，DKMS 升级保留文件。旧版手写配置不会被删除。检查其他 `options brutal` 行有无冲突，避免重复设置。直接 insmod 不读取此文件。这里只保存开关，不保存路由或限速规则。
-- `pending` 是当前跟踪数，其余为模块加载以来的累计值，切换不会清零。`head_retries` 是观察到的原生队首重传，`candidates` 是候选数，`copies` 是补发数，`head_copies` 是队首补发数，`emergencies` 和 `rescues` 分别记录紧急和超时补发。`rescues` 不代表客户端提前收到数据，也不专指双重确认。`head_dsacks` 是关联的重复确认信号，不能直接当作晚到率。
-- 建议一次只改一个变量，对比相同时段的统计增量、单流吞吐、视频缓冲和排队延迟。若补发和 DSACK 增多且卡顿未改善，先关闭冗余。
 
 ## 工作原理
 
@@ -325,3 +361,31 @@ make && make load   # 需要安装内核头文件，例如：
 
 make -C tools       # 编译 brutalctl
 ```
+
+## 项目与历史测试
+
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) 基于 TCP Brutal 2.0.2 开发，处于实验阶段。详见 [2.0.4 弱网测试](bench/WAN.zh.md)和 [2.0.3 基线](bench/README.md)。IPv4 选择性重发处于实验阶段，默认关闭。在线安装默认使用正式版并校验 SHA256。Beta 需要明确指定版本，详见[手动发布、升级和回滚](RELEASE.zh.md)。
+
+**English: [README.md](README.md)**
+
+[v2.0.14 断流恢复和补发诊断](bench/GUARD.zh.md)
+
+[v2.0.13 分级退让和紧急恢复测试](bench/URGENT.zh.md) · [完整对照表](bench/urgent/summary.md)
+
+[v2.0.12 实验版逐连接退让与交付验证](bench/BACKOFF.zh.md) · [全版本对比](bench/backoff/summary.md)
+
+[v2.0.11 实验版接收端包级观测与实际交付](bench/ARRIVAL.zh.md) · [全版本对比](bench/arrival/summary.md)
+
+[v2.0.10 实验版原生重传与 RACK 跟踪](bench/FOCUS.zh.md) · [全版本对比](bench/focus/summary.md)
+
+[v2.0.9 累计 ACK、SACK 双进度检测与试用说明](bench/DUAL.zh.md) · [逐组统计](bench/dual/summary.md)
+
+[v2.0.8 独立停顿检测与超时恢复](bench/TIMER.zh.md) · [对照数据](bench/timer/summary.md)
+
+[v2.0.7 队首重传与接收窗口长测](bench/HEAD.zh.md) · [统计和 RACK 观测](bench/head/summary.md)
+
+[v2.0.6 千兆长测与选择性重发](bench/LONG.zh.md) · [分组数据](bench/long/summary.md)
+
+[v2.0.5 千兆丢包与停顿复测](bench/LOSS.zh.md) · [各组原始统计](bench/loss/summary.md)
+
+https://github.com/user-attachments/assets/ba5f938b-265a-49a5-8b60-ce7efac0c6e2

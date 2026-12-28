@@ -28,15 +28,20 @@ case "$(cat /proc/cmdline)" in
     pid=$!
     sleep 2
     before=$(cat /progress)
-    toggle window on 1
-    toggle confirm on 7
+    toggle confirm on 4
+    toggle redundancy off 4
+    brutalctl status
+    toggle window on 5
+    toggle redundancy on 7
     sleep 2
     /sbin/tc qdisc change dev lo root netem loss 100%
     sleep 2
     brutalctl stats
     test "$(cat "$p/pending")" -gt 0
-    toggle redundancy off 1
+    toggle redundancy off 5
+    toggle confirm off 1
     test "$(cat "$p/pending")" = 0
+    toggle redundancy on 3
     toggle confirm on 7
     /sbin/tc qdisc change dev lo root netem delay 5ms loss 3% seed 10009
     sleep 5
@@ -45,8 +50,13 @@ case "$(cat /proc/cmdline)" in
         toggle confirm off 2
         toggle redundancy off 0
         test "$(cat "$p/pending")" = 0
-        toggle confirm on 6
-        toggle redundancy off 0
+        toggle confirm on 4
+        toggle redundancy off 4
+        toggle window on 5
+        toggle redundancy on 7
+        toggle redundancy off 5
+        toggle confirm off 1
+        toggle window off 0
         toggle redundancy on 2
         toggle window on 3
         toggle confirm on 7
@@ -57,14 +67,16 @@ case "$(cat /proc/cmdline)" in
     touch /stop
     wait "$pid"
     brutalctl stats
+    toggle redundancy off 5
+    toggle window off 4
     mount -o remount,ro /dev/vda /etc/modprobe.d
-    if brutalctl window off; then exit 1; fi
-    check 7
+    if brutalctl window on; then exit 1; fi
+    check 4
     ;;
 *phase=restart*)
-    check 7
-    toggle redundancy off 1
-    toggle window off 0
+    check 4
+    toggle redundancy off 4
+    toggle confirm off 0
     ;;
 *phase=off*) check 0 ;;
 *) exit 1 ;;
