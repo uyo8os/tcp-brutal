@@ -241,15 +241,44 @@ static int brutal_tcpv6_getsockopt(struct sock *sk, int level, int optname, char
 }
 #endif // _TRANSP_V6_H
 
+// Bound only data that has not reached TCP's transmit path. A large
+// SO_SNDBUF is still useful for unacknowledged data on high-BDP paths.
+// This callback also runs from poll(), without the socket lock: never
+// dereference congestion-control private state or the group here.
+static bool brutal_stream_memory_free(const struct sock *sk, int wake)
+{
+    const struct tcp_sock *tp = tcp_sk(sk);
+    const struct proto *proto = &tcp_prot;
+    u32 unsent, limit;
+
+#ifdef _TRANSP_V6_H
+    if (sk->sk_family == AF_INET6)
+        proto = &tcpv6_prot;
+#endif
+    if (proto->stream_memory_free && !proto->stream_memory_free(sk, wake))
+        return false;
+    // Respect an application's explicit TCP_NOTSENT_LOWAT.
+    if (READ_ONCE(tp->notsent_lowat))
+        return true;
+
+    // About 16 ms of pacing credit. Keep enough for batched writes and
+    // use the same half-limit wake hysteresis as TCP_NOTSENT_LOWAT.
+    limit = clamp_t(unsigned long, READ_ONCE(sk->sk_pacing_rate) >> 6, 256U << 10, 2U << 20);
+    unsent = READ_ONCE(tp->write_seq) - READ_ONCE(tp->snd_nxt);
+    return (s32)unsent <= 0 || unsent < (wake ? limit / 2 : limit);
+}
+
 // Prepare the proto tables that route our sockopts to us
 void __init brutal_sockopt_init(void)
 {
     tcp_prot_override = tcp_prot;
+    tcp_prot_override.stream_memory_free = brutal_stream_memory_free;
     tcp_prot_override.setsockopt = brutal_tcp_setsockopt;
     tcp_prot_override.getsockopt = brutal_tcp_getsockopt;
 
 #ifdef _TRANSP_V6_H
     tcpv6_prot_override = tcpv6_prot;
+    tcpv6_prot_override.stream_memory_free = brutal_stream_memory_free;
     tcpv6_prot_override.setsockopt = brutal_tcpv6_setsockopt;
     tcpv6_prot_override.getsockopt = brutal_tcpv6_getsockopt;
 #endif // _TRANSP_V6_H

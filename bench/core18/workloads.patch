@@ -1,0 +1,71 @@
+--- loss.c
++++ loss.c
+@@ -84,7 +84,7 @@
+     CHECK(fd);
+     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(9020 + idx)};
+     uint32_t ver = 0;
+-    int size = 64 << 20;
++    int size = (tx ? 16 : 4) << 20;
+     if (!getenv("AUTO_BUFFER"))
+         CHECK(setsockopt(fd, SOL_SOCKET, tx ? SO_SNDBUFFORCE : SO_RCVBUFFORCE, &size, sizeof(size)));
+     if (tx) {
+@@ -109,7 +109,7 @@
+     }
+     socklen_t slen = sizeof(size);
+     CHECK(getsockopt(fd, SOL_SOCKET, tx ? SO_SNDBUF : SO_RCVBUF, &size, &slen));
+-    if (!getenv("AUTO_BUFFER") && size != (128 << 20)) return 6;
++    if (!getenv("AUTO_BUFFER") && size != ((tx ? 32 : 8) << 20)) return 6;
+     FILE *ready = fopen(argv[4], "w");
+     if (!ready) return 3;
+     fclose(ready);
+@@ -142,12 +142,25 @@
+ #endif
+     struct tcp_info before = {0};
+     struct pollfd p = {.fd = fd, .events = tx ? POLLOUT : POLLIN};
++    uint64_t due=go;
++    unsigned prev=0;
+     // Keep sending through the receiver's deadline.
+     while (now() < end) {
+         int ok = poll(&p, 1, 10);
+         CHECK(ok);
+         uint64_t t = now();
+         if (t >= end) break;
++        if (t >= due) {
++            struct tcp_info z=sample(fd);
++            unsigned mem[12]={0}; socklen_t ml=sizeof(mem);
++            CHECK(getsockopt(fd,SOL_SOCKET,SO_MEMINFO,mem,&ml));
++            unsigned small=tx ? z.tcpi_snd_wnd<=8192 : z.tcpi_rcv_ssthresh<=8192;
++            if (small != prev || (t-go)/1000000 != (due-go-50000)/1000000)
++                printf("TRACE %c ms=%llu wnd=%u thresh=%u mss=%u scale=%u rmem=%u txmem=%u unsent=%u sacked=%u\n",
++                       tx?'S':'R',(unsigned long long)((t-go)/1000),tx?z.tcpi_snd_wnd:z.tcpi_rcv_wnd,z.tcpi_rcv_ssthresh,z.tcpi_advmss,z.tcpi_rcv_wscale,mem[0],mem[5],z.tcpi_notsent_bytes,z.tcpi_sacked);
++            prev=small;
++            due=t+50000;
++        }
+         if (tx && t >= next && n < SAMPLE_LIMIT) {
+             struct tcp_info info = sample(fd);
+             if (!n) before = info;
+--- vod.c
++++ vod.c
+@@ -23,11 +23,11 @@
+ {
+     CHECK(argc == 2);
+     static char buf[65536];
+-    int tx = strcmp(argv[1], "recv"), one = 1, size = 32 << 20;
++    int tx = strcmp(argv[1], "recv"), one = 1, size = (tx ? 16 : 4) << 20;
+     int s = socket(AF_INET, SOCK_STREAM, 0);
+     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(9021)};
+     CHECK(!setsockopt(s, SOL_SOCKET, tx ? SO_SNDBUFFORCE : SO_RCVBUFFORCE, &size, sizeof(size)));
+-    alarm(220);
++    alarm(420);
+     if (tx) {
+         CHECK(!setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)));
+         CHECK(!bind(s, (void *)&a, sizeof(a)));
+@@ -39,7 +39,7 @@
+         CHECK(!setsockopt(s, IPPROTO_TCP, TCP_CONGESTION, argv[1], strlen(argv[1])));
+         if (!strcmp(argv[1], "brutal")) {
+             struct __attribute__((packed)) { uint64_t rate; uint32_t gain; uint64_t group; }
+-                cfg = {125000000, 20, 42};
++                cfg = {12500000, 20, 42};
+             CHECK(!setsockopt(s, IPPROTO_TCP, 23301, &cfg, sizeof(cfg)));
+         }
+     } else {

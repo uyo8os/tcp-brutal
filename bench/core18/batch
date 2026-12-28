@@ -1,0 +1,15 @@
+set -eu
+cd /lab
+batch() {
+ echo START-BATCH "$@" $(date -u)
+ for alg in $5; do
+  if ! grep -qs COMPLETE data/$3-$4-$1-$2-$alg; then bash run "$1" "$2" "$alg" "$3" "$4" & fi
+ done
+ wait
+ echo END-BATCH "$@" $(date -u)
+}
+for seed in 10427 10211 10009; do
+ case $seed in 10427) order="new old bbr";; 10211) order="old bbr new";; *) order="bbr new old";; esac
+ for mode in poor normal; do batch $mode $seed 1536 60 "$order"; done
+done
+for seed in 10427 10211 10009; do batch poor $seed 448 20 "bbr old new"; done

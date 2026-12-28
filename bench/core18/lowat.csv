@@ -1,0 +1,4 @@
+mem,seconds,profile,seed,version,Mbps,extra95_ms,gap_ms,gaps1s,pauses200,pause_s,rwnd_s,end_wnd,min_rx_threshold,saw5824,pressure,unsent_MiB,retrans,frozen_s,flow_loss_pct,startup_s,stall_s,events,worst_seg_s,video_pressure
+448,20,poor,10009,2.0.17,51.5447,8.494,411.819,0,33,8.174847,4.632,4194240,4192856,0,0,0.0537,4791,0.159637,5.023,,,,,
+448,20,poor,10211,2.0.17,53.1506,8.745,481.068,0,31,7.230229,4.844,4194240,4192856,0,0,0.1018,5118,0.105395,5.334,,,,,
+448,20,poor,10427,2.0.17,51.1493,9.584,467.708,0,38,9.111296,5.736,4060416,4192856,0,0,0.0996,4807,0.164787,4.927,,,,,

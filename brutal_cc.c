@@ -156,6 +156,19 @@ void brutal_update_rate(struct sock *sk)
     // guard below act only when sequence space is actually scarce.
     if (brutal->group && !brutal->pressure)
         rate += rate / 2;
+    // With a single sender, avoid spending catch-up credit on a train
+    // of new data behind a persistent gap. Bound pacing by two feedback
+    // intervals of sequence space. Never block a native retransmission.
+    if (loss && base >= 40000 && tp->sacked_out >= 16 &&
+        (u32)(tp->tcp_mstamp - brutal->progress_us) >= base / 4 &&
+        tp->snd_wnd >= 64U * tp->mss_cache && tp->lost_out <= tp->retrans_out &&
+        !inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss &&
+        (!brutal->group || READ_ONCE(brutal->group->members) == 1))
+    {
+        u64 budget = div_u64((u64)tp->snd_wnd * (USEC_PER_SEC / 2), rtt);
+
+        rate = min(rate, max(rate / 3, budget));
+    }
     // Spread the last fraction of a closing window across the expected
     // feedback interval. Count all outstanding sequence space, including
     // bytes still in flight. Never throttle a pending kernel retransmit.

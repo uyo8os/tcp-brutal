@@ -1,0 +1,78 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+ipf=/bin/ip-full
+for x in tcp_bbr veth sch_netem llc stp bridge; do if [ -s /$x.ko ]; then insmod /$x.ko; fi; done
+$ipf netns add s
+$ipf netns add r
+$ipf link add name br0 type bridge
+$ipf link set dev br0 up
+setup() {
+ $ipf link add name $1 type veth peer name $2
+ $ipf link set dev $1 master br0
+ $ipf link set dev $1 up
+ /bin/ethtool-full -K $1 tso off gso off gro off >/dev/null
+ $ipf link set dev $2 netns $3
+ $ipf -n $3 addr add 10.89.0.$4/24 dev $2
+ $ipf -n $3 link set dev $2 up
+ $ipf netns exec $3 /bin/ethtool-full -K $2 tso off gso off gro off >/dev/null
+}
+setup left tx s 1
+setup right rx r 2
+cc=brutal
+p=/sys/module/brutal/parameters
+if [ "$alg" = bbr ]; then cc=bbr; else
+ insmod /$alg.ko
+ echo MASK $(cat $p/features) VERSION $(cat /sys/module/brutal/version)
+ test "$(cat $p/features)" = 0
+fi
+echo MEM $(cat /proc/sys/net/ipv4/tcp_mem)
+pressure() {
+ for ns in s r; do
+ $ipf netns exec $ns cat /proc/net/netstat | awk -v ns=$ns '/^TcpExt:/ && !p {for(i=1;i<=NF;i++)if($i=="TCPMemoryPressures")p=i;next} /^TcpExt:/{print "PRESSURE",ns,$p}'
+ done
+}
+if [ "$tbline" = normal ]; then d=50ms; loss='random 1%'; else d=100ms; loss='gemodel 1% 19% 100% 0%'; fi
+tc() { /bin/tc-full "$@"; }
+reset_link() {
+ for ns in s r; do $ipf -n $ns tcp_metrics flush all; done
+ tc qdisc del dev right root 2>/dev/null || true
+ tc qdisc replace dev right root netem limit 3000 delay $d loss $loss rate 100mbit seed $tbseed
+ tc qdisc replace dev left root netem limit 3000 delay $d
+}
+stats() {
+ tc -s qdisc show dev right | head -2
+ if [ "$cc" = brutal ]; then
+ echo STATS copies=$(cat $p/copies) probes=$(cat $p/probes) rescues=$(cat $p/rescues) candidates=$(cat $p/candidates)
+ fi
+}
+echo START $tbline $tbseed $alg
+reset_link
+$ipf netns exec s /flow$secs $cc 2 100 /tmp/s >/tmp/S &
+a=$!
+sleep 0.2
+$ipf netns exec r /flow$secs recv 2 100 /tmp/r >/tmp/R &
+b=$!
+until [ -e /tmp/r ] && [ -e /tmp/s ]; do sleep 0.05; done
+/flow$secs >/tmp/go
+wait $b
+wait $a
+cat /tmp/R /tmp/S
+stats
+pressure
+if [ "$secs" = 20 ]; then echo COMPLETE; poweroff -f; fi
+sleep 0.3
+reset_link
+$ipf netns exec s /vod $cc &
+a=$!
+sleep 0.2
+$ipf netns exec r /vod recv
+wait $a
+stats
+pressure
+echo COMPLETE
+poweroff -f

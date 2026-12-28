@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+cd /lab
+mkdir -p data
+f=data/$4-$5-$1-$2-$3
+timeout 520 qemu-system-x86_64 -accel tcg -cpu max -m $4 -smp 1 -display none -serial stdio -nic none -no-reboot -kernel kernel -initrd image -append "console=ttyS0 quiet panic=1 tbline=$1 tbseed=$2 alg=$3 secs=$5" </dev/null >$f 2>&1
+grep -q COMPLETE "$f" || { echo FAILED "$f"; exit 1; }
