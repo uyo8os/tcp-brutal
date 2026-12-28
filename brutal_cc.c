@@ -5,7 +5,7 @@
 
 static bool window_guard;
 module_param(window_guard, bool, 0444);
-MODULE_PARM_DESC(window_guard, "Reserve receive-window space during single-flow loss recovery (experimental)");
+MODULE_PARM_DESC(window_guard, "Adaptive receive-window pacing for single-flow loss recovery (experimental)");
 
 #define MIN_PKT_INFO_SAMPLES 50
 #define ACK_SCALE 1000U
@@ -35,6 +35,41 @@ static void advance_slots(struct brutal *brutal, u32 epoch)
     for (u32 i = 0; i < min_t(u32, epoch - brutal->epoch, PKT_INFO_SLOTS); i++)
         brutal->slots[(epoch - i) % PKT_INFO_SLOTS] = (struct brutal_pkt_info){0};
     brutal->epoch = epoch;
+}
+
+// Scale the recovery reserve with the actual sequence space occupied.
+// No timer or extra per-socket allocation. A fresh ACK releases the
+// additional reserve for an aging hole on the next rate update.
+static u64 brutal_guard_rate(u64 rate, u64 bdp, u32 base, u32 loss, u32 wnd, u32 mss,
+                             u32 used, u32 sacked, u32 age)
+{
+    u32 extra, horizon;
+    u64 ceiling;
+
+    if (base < 40000 || !loss || !sacked || !mss || wnd < 64ULL * mss ||
+        wnd >= 2 * bdp || used < wnd / 4)
+        return rate;
+
+    // Sustained high loss or a burst needs room to drain retransmissions.
+    // Gradually unwind the restraint between 6 and 9 percent loss.
+    if (loss >= 90)
+        return rate;
+    extra = base / 4;
+    if (used >= wnd / 2)
+        extra += base / 4;
+    if (age >= base / 2 && (u64)sacked * mss >= wnd / 4)
+        extra += base / 4;
+    if (loss > 60)
+        extra = div_u64((u64)extra * (90 - loss), 30);
+
+    // For a small window keep at least a quarter of the current rate.
+    // The blend returns to the unguarded rate without a step at 9%.
+    horizon = base + extra;
+    ceiling = div_u64((u64)wnd * USEC_PER_SEC, horizon);
+    ceiling = min(rate, max(rate / 4, ceiling));
+    if (loss > 60)
+        ceiling += div_u64((rate - ceiling) * (loss - 60), 30);
+    return ceiling;
 }
 
 void brutal_update_rate(struct sock *sk)
@@ -141,17 +176,14 @@ void brutal_update_rate(struct sock *sk)
             rate = min(rate, max(rate / 4, drain));
         }
     }
-    // Reserve sequence space for one recovery round before a small
-    // receive window fills. Never defer an unsent loss or shared flow.
-    if (window_guard && base >= 40000 && loss && tp->sacked_out &&
-        tp->lost_out <= tp->retrans_out && (u64)tp->snd_wnd < 2 * bdp &&
-        tp->snd_wnd >= 64 * tp->mss_cache &&
+    // This is a new-data pacing hint. Yield to the kernel on a timeout,
+    // pending retransmission, or a shared budget. Never alter RACK or RTO.
+    if (window_guard && !brutal->pressure && !inet_csk(sk)->icsk_retransmits &&
+        inet_csk(sk)->icsk_ca_state != TCP_CA_Loss && tp->lost_out <= tp->retrans_out &&
         (!brutal->group || READ_ONCE(brutal->group->members) == 1))
-    {
-        u64 ceiling = div_u64((u64)tp->snd_wnd * USEC_PER_SEC, base + base / 2);
-
-        rate = min(rate, max(rate / 4, ceiling));
-    }
+        rate = brutal_guard_rate(rate, bdp, base, loss, tp->snd_wnd, tp->mss_cache,
+                                 tp->snd_nxt - tp->snd_una, tp->sacked_out,
+                                 (u32)(tp->tcp_mstamp - brutal->progress_us));
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
 }
 

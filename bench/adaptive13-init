@@ -1,0 +1,121 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /run/netns /tmp
+ipf=/bin/ip-full
+for x in tcp_bbr veth sch_netem; do insmod /$x.ko; done
+for ns in s m r; do $ipf netns add $ns; done
+$ipf netns exec m sysctl -w net.ipv4.ip_forward=1
+$ipf link add name tx type veth peer name left
+$ipf link add name rx type veth peer name right
+setup() {
+    $ipf link set dev $1 netns $2
+    $ipf -n $2 addr add $3/24 dev $1
+    $ipf -n $2 link set dev $1 mtu 1500 up
+    $ipf netns exec $2 /bin/ethtool-full -K $1 tso off gso off gro off >/dev/null
+}
+setup tx s 10.89.0.1
+setup left m 10.89.0.2
+setup right m 10.90.0.2
+setup rx r 10.90.0.1
+$ipf -n s route add default via 10.89.0.2
+$ipf -n r route add default via 10.90.0.2
+mid() { $ipf netns exec m /bin/tc-full "$@"; }
+sha256sum /new.ko /ten.ko /twelve.ko
+ln -s /flow$seconds /flow
+run() {
+    n=1; loss="random 5%"; unset MANY; export RX_MIB=32
+    case $mode in
+        win4|win16|win64) export RX_MIB=${mode#win};;
+        burst) loss="gemodel 1% 9% 100% 0%";;
+        multi) n=16; export MANY=1 RX_MIB=2;;
+        clean) loss="random 0%";;
+    esac
+    for ns in s r; do $ipf -n $ns tcp_metrics flush all; done
+    mid qdisc del dev right root 2>/dev/null || true
+    mid qdisc replace dev right root netem limit 20000 delay 100ms loss $loss rate 1000mbit seed $seed
+    mid qdisc replace dev left root netem limit 20000 delay 100ms
+    echo START $mode $seed $alg
+    cc=brutal
+    case $alg in
+        bbr) cc=bbr;;
+        off) insmod /new.ko;;
+        ten) insmod /ten.ko;;
+        twelve) insmod /twelve.ko;;
+        new) insmod /new.ko window_guard=1;;
+        *) exit 2;;
+    esac
+    if [ "$mode" = repeat ]; then insmod /arrival.ko inject=1; fi
+    if [ "$cc" = brutal ]; then
+        p=/sys/module/brutal/parameters
+        [ "$(cat $p/redundancy)" = N ]
+        if [ "$alg" = new ] || [ "$alg" = off ]; then echo GUARD $(cat $p/window_guard); fi
+    fi
+    head -1 /proc/stat
+    if [ "$mode" = video ]; then
+        $ipf netns exec s /vod $cc &
+        pid=$!
+        sleep 0.15
+        $ipf netns exec r /vod recv
+        wait $pid
+    else
+        rm -f /tmp/go /tmp/ready*
+        jobs=""
+        for i in $(seq 1 $n); do
+            $ipf netns exec s /flow $cc $i 1000 /tmp/readyS$i >/tmp/s$i &
+            jobs="$jobs $!"
+        done
+        sleep 0.2
+        for i in $(seq 1 $n); do
+            $ipf netns exec r /flow recv $i 1000 /tmp/readyR$i >/tmp/r$i &
+            jobs="$jobs $!"
+        done
+        for i in $(seq 1 500); do
+            if [ "$(ls /tmp/ready* 2>/dev/null | wc -l)" -eq "$((2*n))" ]; then break; fi
+            sleep 0.02
+        done
+        [ -e /tmp/readyS$n ]
+        /flow >/tmp/go
+        for j in $jobs; do wait $j; done
+        for i in $(seq 1 $n); do echo FLOW $i $(cat /tmp/r$i /tmp/s$i); done
+    fi
+    head -1 /proc/stat
+    mid -s qdisc show dev right | head -2
+    if [ "$mode" = repeat ]; then
+        awk '/^LOG/{print} /^EV/{n[$2]++} END{for(k in n)print "EVENT",k,n[k]}' /proc/arrival
+        rmmod arrival
+    fi
+    for ns in s r; do
+        $ipf netns exec $ns cat /proc/net/netstat | awk '/^TcpExt:/ && !p {for(i=1;i<=NF;i++)if($i=="TCPMemoryPressures")p=i;next} /^TcpExt:/{print "PRESSURE",$p}'
+    done
+    if [ "$cc" = brutal ]; then
+        p=/sys/module/brutal/parameters
+        for x in candidates copies watch_skips probes rescues head_retries; do echo $x=$(cat $p/$x); done
+        if [ -f $p/decisions ]; then grep -v '=0$' $p/decisions || true; fi
+        sleep 0.4
+        # FIN may be lost too. Wait for the last module reference without forcing it.
+        for i in $(seq 1 300); do
+            if [ "$(cat /sys/module/brutal/refcnt)" = 0 ]; then break; fi
+            sleep 0.1
+        done
+        rmmod brutal
+    fi
+    echo DONE $mode $seed $alg
+}
+seeds=$(echo "$seeds" | tr ',' ' ')
+for mode in $cases; do
+    for seed in $seeds; do
+        case $seed in
+            10009) order="bbr ten twelve off new";;
+            10211) order="new off twelve ten bbr";;
+            *) order="off twelve bbr new ten";;
+        esac
+        for alg in ${variants:-$order}; do run; done
+    done
+done
+echo COMPLETE
+poweroff -f
