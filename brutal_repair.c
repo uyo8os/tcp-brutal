@@ -202,7 +202,11 @@ static bool severe_history(const struct repair *r, bool shared)
     if (shared)
         return hweight16(r->deep >> 1) >= 2;
     // Three spaced retries on this exact head suffice even on a new flow.
-    return clustered(r) || r->native_count >= 3;
+    // Two spaced attempts plus sustained, independent SACK progress
+    // qualify only on this same blocked head. Keep shared history strict.
+    return clustered(r) || r->native_count >= 3 ||
+           (r->native_count >= 2 && r->blocked && r->una == r->native_seq &&
+            r->sack_samples >= 2 && r->sacked >= 64 && !r->penalty);
 }
 
 static void quiet_down(struct repair *r, u32 rtt)
@@ -542,7 +546,8 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     }
     if (hol)
     {
-        u32 wait = shared ? rtt : rtt / 2;
+        // A new isolated hole needs a full flight before making a copy.
+        u32 wait = shared || (!clustered(r) && r->native_count == 2) ? rtt : rtt / 2;
         u64 now = div_u64(ktime_get_ns(), NSEC_PER_USEC);
 
         if (!ordinary && !urgent)
@@ -820,7 +825,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     if (!r)
         return NF_ACCEPT;
     // Retire idle watches after the retry history expires.
-    r->idle = jiffies + usecs_to_jiffies(32 * clamp_t(u32, tp->srtt_us >> 3, 20000, 500000));
+    r->idle = jiffies + usecs_to_jiffies(8 * clamp_t(u32, tp->srtt_us >> 3, 20000, 500000));
     if (r->copy)
     {
         atomic_inc(&head_replaced);

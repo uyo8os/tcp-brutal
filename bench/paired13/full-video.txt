@@ -1,0 +1,245 @@
+net.ipv4.ip_forward = 1
+START video 10009 bbr
+cpu  2 0 89 69 0 0 0 0 0 0
+VIDEO start=3178401 p95=5976882 max=6111835 events=24 stall=80167689
+cpu  3 0 104 27631 0 0 20 0 0 0
+qdisc netem 8001: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10009
+ Sent 196048618 bytes 129523 pkt (dropped 6657, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+DONE video 10009 bbr
+START video 10009 ten
+cpu  4 0 106 27635 0 0 20 0 0 0
+VIDEO start=696344 p95=1460859 max=1573018 events=0 stall=0
+cpu  4 0 108 38726 0 0 24 0 0 0
+qdisc netem 8003: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10009
+ Sent 196067626 bytes 129527 pkt (dropped 6657, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 10009 ten
+START video 10009 twelve
+cpu  4 0 113 38825 0 0 24 0 0 0
+VIDEO start=692700 p95=1518549 max=1806568 events=0 stall=0
+cpu  6 0 118 49897 0 0 53 0 0 0
+qdisc netem 8004: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10009
+ Sent 196316046 bytes 129693 pkt (dropped 6667, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=3
+copies=1
+watch_skips=0
+probes=2
+rescues=1
+head_retries=76
+first_retry=67
+aggregate=2
+sparse_history=4
+delay_wait=3
+probe_sent=2
+sent=1
+closed=2
+DONE video 10009 twelve
+START video 10009 off
+cpu  6 0 120 50002 0 0 53 0 0 0
+VIDEO start=709510 p95=1391768 max=1473951 events=0 stall=0
+cpu  6 0 124 61099 0 0 57 0 0 0
+qdisc netem 8005: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10009
+ Sent 196093286 bytes 129543 pkt (dropped 6658, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 10009 off
+START video 10009 new
+cpu  8 0 129 61197 0 0 57 0 0 0
+VIDEO start=682445 p95=1922332 max=2038074 events=0 stall=0
+cpu  8 0 134 72351 0 0 69 0 0 0
+qdisc netem 8006: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10009
+ Sent 196313080 bytes 129692 pkt (dropped 6667, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=4
+copies=2
+watch_skips=0
+probes=4
+rescues=2
+head_retries=77
+first_retry=66
+aggregate=2
+sparse_history=2
+little_flight=3
+delay_wait=4
+probe_sent=4
+sent=2
+closed=2
+DONE video 10009 new
+START video 10211 new
+cpu  10 0 138 72460 0 0 69 0 0 0
+VIDEO start=693204 p95=1112902 max=1121957 events=0 stall=0
+cpu  10 0 143 83502 0 0 84 0 0 0
+qdisc netem 8007: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10211
+ Sent 196047866 bytes 129513 pkt (dropped 6724, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=79
+first_retry=74
+aggregate=1
+little_flight=4
+DONE video 10211 new
+START video 10211 off
+cpu  12 0 145 83608 0 0 84 0 0 0
+VIDEO start=896239 p95=1584626 max=1639027 events=0 stall=0
+cpu  12 0 149 94671 0 0 91 0 0 0
+qdisc netem 8008: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10211
+ Sent 196240082 bytes 129639 pkt (dropped 6728, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 10211 off
+START video 10211 twelve
+cpu  13 0 152 94769 0 0 91 0 0 0
+VIDEO start=705699 p95=1335113 max=1351885 events=0 stall=0
+cpu  14 0 157 105863 0 0 114 0 0 0
+qdisc netem 8009: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10211
+ Sent 196047734 bytes 129511 pkt (dropped 6724, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=2
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=82
+first_retry=77
+aggregate=1
+sparse_history=2
+delay_wait=2
+closed=2
+DONE video 10211 twelve
+START video 10211 ten
+cpu  15 0 160 105967 0 0 114 0 0 0
+VIDEO start=918081 p95=1283583 max=1445459 events=0 stall=0
+cpu  15 0 163 117066 0 0 116 0 0 0
+qdisc netem 800a: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10211
+ Sent 196058332 bytes 129518 pkt (dropped 6724, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 10211 ten
+START video 10211 bbr
+cpu  16 0 166 117162 0 0 116 0 0 0
+VIDEO start=3203460 p95=5898109 max=6187013 events=25 stall=84701815
+cpu  17 0 174 145675 0 0 138 0 0 0
+qdisc netem 800b: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10211
+ Sent 196047734 bytes 129511 pkt (dropped 6724, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+DONE video 10211 bbr
+START video 9277 off
+cpu  17 0 176 145679 0 0 138 0 0 0
+VIDEO start=1519361 p95=1519361 max=1712088 events=0 stall=0
+cpu  18 0 180 157068 0 0 142 0 0 0
+qdisc netem 800c: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 9277
+ Sent 196132728 bytes 129570 pkt (dropped 6635, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 9277 off
+START video 9277 twelve
+cpu  19 0 183 157161 0 0 142 0 0 0
+VIDEO start=1741154 p95=1472946 max=1741154 events=0 stall=0
+cpu  19 0 184 168440 0 0 155 0 0 0
+qdisc netem 800d: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 9277
+ Sent 196115930 bytes 129557 pkt (dropped 6633, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=3
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=75
+first_retry=66
+aggregate=2
+sparse_history=4
+advanced=1
+delay_wait=3
+closed=2
+DONE video 9277 twelve
+START video 9277 bbr
+cpu  20 0 186 168545 0 0 155 0 0 0
+VIDEO start=3449505 p95=6180628 max=6185390 events=24 stall=78880726
+cpu  21 0 192 196047 0 0 165 0 0 0
+qdisc netem 800e: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 9277
+ Sent 196047800 bytes 129512 pkt (dropped 6630, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+DONE video 9277 bbr
+START video 9277 new
+cpu  21 0 195 196051 0 0 165 0 0 0
+VIDEO start=1208069 p95=1644761 max=1904665 events=0 stall=0
+cpu  22 0 198 207256 0 0 173 0 0 0
+qdisc netem 800f: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 9277
+ Sent 196169064 bytes 129594 pkt (dropped 6636, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=2
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=75
+first_retry=64
+aggregate=4
+sparse_history=1
+little_flight=4
+delay_wait=2
+closed=2
+DONE video 9277 new
+START video 9277 ten
+cpu  22 0 201 207366 0 0 173 0 0 0
+VIDEO start=733292 p95=1123337 max=1366354 events=0 stall=0
+cpu  22 0 203 218425 0 0 180 0 0 0
+qdisc netem 8010: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 9277
+ Sent 196053856 bytes 129516 pkt (dropped 6630, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 9277 ten
+COMPLETE
+[ 1115.089983] reboot: Power down

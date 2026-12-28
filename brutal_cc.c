@@ -3,6 +3,10 @@
 #include <linux/math64.h>
 #include "brutal.h"
 
+static bool window_guard;
+module_param(window_guard, bool, 0444);
+MODULE_PARM_DESC(window_guard, "Reserve receive-window space during single-flow loss recovery (experimental)");
+
 #define MIN_PKT_INFO_SAMPLES 50
 #define ACK_SCALE 1000U
 #define MIN_ACK_RATE 800U
@@ -75,8 +79,8 @@ void brutal_update_rate(struct sock *sk)
     // queue response by baseline RTT and cap it for route changes.
     if (base == ~0U || !base)
         base = rtt;
-    if (rtt > base + max_t(u32, 3000, base / 20))
-        brutal->pressure = min_t(u64, 25, div_u64((u64)(rtt - base) * 55, rtt));
+    if (rtt > base + max_t(u32, 3000, base / 32))
+        brutal->pressure = min_t(u64, 25, div_u64((u64)(rtt - base) * 72, rtt));
     else
         brutal->pressure = 0;
 
@@ -112,21 +116,15 @@ void brutal_update_rate(struct sock *sk)
     // previous burst. Allow a grouped sender to catch up after a timer
     // wakeup, but only while RTT remains near the floor. Reservations
     // still use the original group budget, including retransmitted bytes.
+    // Match pacing with repair on and off. A SACK gap alone cannot
+    // distinguish a lost head from a slow receiver. Let the window
+    // guard below act only when sequence space is actually scarce.
     if (brutal->group && !brutal->pressure)
-    {
-        // Use the v6 group clock during concurrent recovery. Do not
-        // oscillate the catch-up rate with each member's DSACK history.
-        if (brutal->watch && READ_ONCE(brutal->group->members) == 1 &&
-            tp->lost_out <= tp->retrans_out && tp->snd_nxt - tp->snd_una >= tp->snd_wnd / 2 &&
-            brutal_head_blocked(brutal, tp))
-            rate += rate / 8;
-        else
-            rate += rate / 2;
-    }
+        rate += rate / 2;
     // Spread the last fraction of a closing window across the expected
     // feedback interval. Count all outstanding sequence space, including
     // bytes still in flight. Never throttle a pending kernel retransmit.
-    if (tp->sacked_out && !brutal->pressure && tp->lost_out <= tp->retrans_out &&
+    if (tp->sacked_out && !brutal->pressure && !tp->lost_out &&
         tp->snd_wnd >= 64 * tp->mss_cache && base >= 40000)
     {
         u32 used = tp->snd_nxt - tp->snd_una;
@@ -142,6 +140,17 @@ void brutal_update_rate(struct sock *sk)
             // Keep ACK feedback flowing even when the window is nearly full.
             rate = min(rate, max(rate / 4, drain));
         }
+    }
+    // Reserve sequence space for one recovery round before a small
+    // receive window fills. Never defer an unsent loss or shared flow.
+    if (window_guard && base >= 40000 && loss && tp->sacked_out &&
+        tp->lost_out <= tp->retrans_out && (u64)tp->snd_wnd < 2 * bdp &&
+        tp->snd_wnd >= 64 * tp->mss_cache &&
+        (!brutal->group || READ_ONCE(brutal->group->members) == 1))
+    {
+        u64 ceiling = div_u64((u64)tp->snd_wnd * USEC_PER_SEC, base + base / 2);
+
+        rate = min(rate, max(rate / 4, ceiling));
     }
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
 }
@@ -226,7 +235,8 @@ static void brutal_group_reserve(struct sock *sk)
     burst = brutal_burst_estimate(sk, rate, unsent);
 
     spin_lock_bh(&g->lock);
-    start = max(g->next_ns, now - GROUP_MAX_LAG_NS);
+    // Do not spend accumulated idle credit on a queue that is already growing.
+    start = max(g->next_ns, now - (brutal->pressure ? 0 : GROUP_MAX_LAG_NS));
     g->next_ns = start + div64_u64((u64)burst * NSEC_PER_SEC, rate);
     spin_unlock_bh(&g->lock);
 

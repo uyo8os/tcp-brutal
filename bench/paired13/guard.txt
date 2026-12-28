@@ -1,0 +1,48 @@
+net.ipv4.ip_forward = 1
+START video 10009 paced
+cpu  3 0 63 53 0 0 0 0 0 0
+VIDEO start=663530 p95=1264249 max=1536659 events=0 stall=0
+cpu  4 0 69 11185 0 0 7 0 0 0
+qdisc netem 8001: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10009
+ Sent 196050124 bytes 129524 pkt (dropped 6657, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 10009 paced
+START video 10211 paced
+cpu  5 0 72 11283 0 0 7 0 0 0
+VIDEO start=706663 p95=1488918 max=1640234 events=0 stall=0
+cpu  5 0 77 22398 0 0 10 0 0 0
+qdisc netem 8003: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 10211
+ Sent 196093220 bytes 129542 pkt (dropped 6726, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 10211 paced
+START video 9277 paced
+cpu  6 0 80 22494 0 0 10 0 0 0
+VIDEO start=721298 p95=1116464 max=1116725 events=0 stall=0
+cpu  6 0 84 33623 0 0 14 0 0 0
+qdisc netem 8004: root refcnt 3 limit 20000 delay 100ms loss 5% rate 1Gbit seed 9277
+ Sent 196079664 bytes 129534 pkt (dropped 6631, overlimits 0 requeues 0)
+PRESSURE 0
+PRESSURE 0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+head_retries=0
+DONE video 9277 paced
+COMPLETE
+[  171.243298] reboot: Power down
