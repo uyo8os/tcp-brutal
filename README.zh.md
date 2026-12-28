@@ -2,6 +2,8 @@
 
 TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算法在 TCP 上的实现，以 Linux 内核模块的形式提供。关于 Brutal 算法本身的详细说明，请参阅 [Hysteria 文档](https://hysteria.network/zh/docs/advanced/Full-Server-Config/#_6)。
 
+[v2.0.14 断流恢复和补发诊断](bench/GUARD.zh.md)
+
 [v2.0.13 分级退让和紧急恢复测试](bench/URGENT.zh.md) · [完整对照表](bench/urgent/summary.md)
 
 [v2.0.12 实验版逐连接退让与交付验证](bench/BACKOFF.zh.md) · [全版本对比](bench/backoff/summary.md)

@@ -97,6 +97,9 @@ struct repair
     bool penalized;
     u32 feedback_seq, feedback_dsack;
     unsigned long feedback_until;
+    bool audited;
+    u32 candidate;
+    u8 held;
 };
 
 // Both callers hold the socket lock. Never carry a previous hole's
@@ -190,6 +193,15 @@ static bool clustered(const struct repair *r)
     return n >= 4 || (n >= 2 && (r->deep >> 1));
 }
 
+// Never let a single hole qualify itself. Shared groups see many more
+// unrelated repeats, so require two earlier deep holes there.
+static bool severe_history(const struct repair *r, bool shared)
+{
+    if (shared)
+        return hweight16(r->deep >> 1) >= 2;
+    return clustered(r) || (r->native_count >= 3 && (r->repeated >> 1));
+}
+
 static void quiet_down(struct repair *r, u32 rtt)
 {
     if (r->penalty < 3)
@@ -242,10 +254,165 @@ static bool congested(const struct tcp_sock *tp)
     return base == ~0U || (tp->srtt_us >> 3) > base + max_t(u32, 4000, base / 10);
 }
 
+// Each terminal decision is charged once. A wait is counted on entry,
+// not every scanner tick. Trace repeated heads only on explicit request.
+static unsigned int audit;
+module_param(audit, uint, 0400);
+MODULE_PARM_DESC(audit, "Nonzero diagnostic run ID logs repeated head decisions including port/sequence");
+
+enum decision
+{
+    D_first_retry,
+    D_zero_window,
+    D_aggregate,
+    D_oversize,
+    D_no_rtt,
+    D_high_rtt,
+    D_hole_budget,
+    D_byte_budget,
+    D_shared_depth,
+    D_sparse_history,
+    D_queue_delay,
+    D_dsack_live,
+    D_rack_window,
+    D_cooldown,
+    D_little_sack,
+    D_no_loss,
+    D_little_flight,
+    D_no_route,
+    D_allocation,
+    D_replaced,
+    D_advanced,
+    D_expired,
+    D_history_wait,
+    D_spacing_wait,
+    D_age_wait,
+    D_ack_wait,
+    D_delay_wait,
+    D_reo_wait,
+    D_tlp_wait,
+    D_no_head,
+    D_different_head,
+    D_sacked,
+    D_newer_retry,
+    D_peer_data,
+    D_route_change,
+    D_route_stale,
+    D_not_retrans,
+    D_repeated_copy,
+    D_rack_newer,
+    D_dsack_changed,
+    D_probe_limit,
+    D_probe_alloc,
+    D_probe_options,
+    D_probe_output,
+    D_probe_sent,
+    D_confirm_required,
+    D_copy_output,
+    D_sent,
+    D_closed,
+    D_count
+};
+static const char *const decision_name[D_count] = {
+    [D_first_retry] = "first_retry",
+    [D_zero_window] = "zero_window",
+    [D_aggregate] = "aggregate",
+    [D_oversize] = "oversize",
+    [D_no_rtt] = "no_rtt",
+    [D_high_rtt] = "high_rtt",
+    [D_hole_budget] = "hole_budget",
+    [D_byte_budget] = "byte_budget",
+    [D_shared_depth] = "shared_depth",
+    [D_sparse_history] = "sparse_history",
+    [D_queue_delay] = "queue_delay",
+    [D_dsack_live] = "dsack_live",
+    [D_rack_window] = "rack_window",
+    [D_cooldown] = "cooldown",
+    [D_little_sack] = "little_sack",
+    [D_no_loss] = "no_loss",
+    [D_little_flight] = "little_flight",
+    [D_no_route] = "no_route",
+    [D_allocation] = "allocation",
+    [D_replaced] = "replaced",
+    [D_advanced] = "advanced",
+    [D_expired] = "expired",
+    [D_history_wait] = "history_wait",
+    [D_spacing_wait] = "spacing_wait",
+    [D_age_wait] = "age_wait",
+    [D_ack_wait] = "ack_wait",
+    [D_delay_wait] = "delay_wait",
+    [D_reo_wait] = "reo_wait",
+    [D_tlp_wait] = "tlp_wait",
+    [D_no_head] = "no_head",
+    [D_different_head] = "different_head",
+    [D_sacked] = "sacked",
+    [D_newer_retry] = "newer_retry",
+    [D_peer_data] = "peer_data",
+    [D_route_change] = "route_change",
+    [D_route_stale] = "route_stale",
+    [D_not_retrans] = "not_retrans",
+    [D_repeated_copy] = "repeated_copy",
+    [D_rack_newer] = "rack_newer",
+    [D_dsack_changed] = "dsack_changed",
+    [D_probe_limit] = "probe_limit",
+    [D_probe_alloc] = "probe_alloc",
+    [D_probe_options] = "probe_options",
+    [D_probe_output] = "probe_output",
+    [D_probe_sent] = "probe_sent",
+    [D_confirm_required] = "confirm_required",
+    [D_copy_output] = "copy_output",
+    [D_sent] = "sent",
+    [D_closed] = "closed",
+};
+static atomic64_t decisions[D_count];
+
+static int decision_get(char *buf, const struct kernel_param *kp)
+{
+    int i, n = 0;
+
+    for (i = 0; i < D_count; i++)
+        n += scnprintf(buf + n, PAGE_SIZE - n, "%s=%lld\n", decision_name[i], atomic64_read(&decisions[i]));
+    return n;
+}
+
+static const struct kernel_param_ops decision_ops = {.get = decision_get};
+module_param_cb(decisions, &decision_ops, NULL, 0444);
+
+static void record_decision(struct repair *r, enum decision why)
+{
+    struct sock *sk = r->sk;
+
+    atomic64_inc(&decisions[why]);
+    if (audit && (r->audited || inet_csk(sk)->icsk_retransmits))
+        pr_info("BR12 %u %llu %u %u %u %u %u %s\n", audit, div_u64(ktime_get_ns(), NSEC_PER_USEC),
+                sk->sk_num, r->candidate, r->native_seq, r->native_count, inet_csk(sk)->icsk_retransmits,
+                decision_name[why]);
+}
+
+static void postpone(struct repair *r, enum decision why)
+{
+    if (r->held != why + 1)
+        record_decision(r, why);
+    r->held = why + 1;
+}
+
+static void discard_copy(struct repair *r, enum decision why)
+{
+    record_decision(r, why);
+    kfree_skb(r->copy);
+    r->copy = NULL;
+}
+
+static unsigned int decline(struct repair *r, enum decision why)
+{
+    record_decision(r, why);
+    return NF_ACCEPT;
+}
+
 // During RTO backoff the payload may already have arrived. Ask for a
 // current cumulative ACK first, using TCP keepalive sequence semantics.
 // Never truncate an authenticated TCP option or a segment carrying SACK.
-static bool ask_peer(struct repair *r, struct brutal *ca)
+static enum decision ask_peer(struct repair *r, struct brutal *ca)
 {
     struct sock *sk = r->sk;
     struct sk_buff *skb = skb_copy(r->copy, GFP_ATOMIC);
@@ -255,7 +422,7 @@ static bool ask_peer(struct repair *r, struct brutal *ca)
     int status;
 
     if (!skb)
-        return false;
+        return D_probe_alloc;
     th = tcp_hdr(skb);
     len = th->doff * 4;
     if (len != sizeof(*th) &&
@@ -263,7 +430,7 @@ static bool ask_peer(struct repair *r, struct brutal *ca)
          ntohl(((const __be32 *)(th + 1))[0]) != 0x0101080a))
     {
         kfree_skb(skb);
-        return false;
+        return D_probe_options;
     }
     skb_trim(skb, skb_transport_offset(skb) + len);
     iph = ip_hdr(skb);
@@ -277,9 +444,9 @@ static bool ask_peer(struct repair *r, struct brutal *ca)
     status = ip_local_out(sock_net(sk), sk, skb);
     ca->replaying = 0;
     if (net_xmit_eval(status) != 0)
-        return false;
+        return D_probe_output;
     atomic_inc(&probes);
-    return true;
+    return D_probe_sent;
 }
 
 // Called under the socket lock. Use wall-clock ticks, not tcp_mstamp,
@@ -341,16 +508,17 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     }
     if (!skb)
         return;
-    if (r->seq != tp->snd_una || time_after(jiffies, r->expiry))
-        goto discard;
-    hol = !timeout && repeat_ready(r, tp, shared);
-    ordinary = hol && clustered(r) && repair_head(r, tp, rtt) &&
+    if (r->seq != tp->snd_una)
+        return discard_copy(r, D_advanced);
+    if (time_after(jiffies, r->expiry))
+        return discard_copy(r, D_expired);
+    hol = !timeout && repeat_ready(r, tp, shared) && severe_history(r, shared);
+    ordinary = hol && !shared && clustered(r) && repair_head(r, tp, rtt) &&
                (!r->penalty || time_after_eq(jiffies, r->resume_at)) && time_after_eq(jiffies, r->next_head);
-    // A stationary, SACK-backed head can exhaust the receive window.
-    // Allow one late fallback even with sparse history or ordinary backoff.
-    // Never bypass current RACK/DSACK evidence or the per-hole byte budget.
+    // A deep retry alone is common in a large group. Require evidence
+    // from earlier holes too. Only silent RTO recovery may ignore history.
     urgent = hol && !ordinary && (r->blocked || r->stalled || r->native_count >= 3) &&
-             time_after_eq(jiffies, r->una_at + usecs_to_jiffies(shared ? 2 * rtt : 3 * rtt / 2)) &&
+             time_after_eq(jiffies, r->una_at + usecs_to_jiffies(shared ? 5 * rtt / 2 : 3 * rtt / 2)) &&
              time_after_eq(jiffies, r->next_emergency);
     if (hol && !urgent && !ordinary && !r->counted)
     {
@@ -362,85 +530,129 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     }
     if (hol)
     {
-        u32 wait = ordinary ? rtt / 2 : 3 * rtt / 4;
+        u32 wait = shared ? rtt : rtt / 2;
         u64 now = div_u64(ktime_get_ns(), NSEC_PER_USEC);
 
-        if ((!ordinary && !urgent) || now < r->sent_us + max_t(u32, 20000, wait))
-            return;
+        if (!ordinary && !urgent)
+        {
+            if (time_before(jiffies, r->next_emergency))
+                return postpone(r, D_spacing_wait);
+            if (!r->blocked && !r->stalled && r->native_count < 3)
+                return postpone(r, D_history_wait);
+            return postpone(r, D_age_wait);
+        }
+        if (now < r->sent_us + max_t(u32, 20000, wait))
+            return postpone(r, D_delay_wait);
         r->due = jiffies;
     }
-    if ((!hol && (!timeout || !r->stalled)) || time_before(jiffies, r->due))
-        return;
+    if (!hol && (!timeout || !r->stalled))
+        return postpone(r, D_ack_wait);
+    // A response to an empty query can be checked on the next tick;
+    // the long inter-probe interval applies only while still silent.
+    if (time_before(jiffies, r->due) &&
+        !(timeout && r->waiting && !r->confirmed_once && tp->segs_in != r->segs_in))
+        return postpone(r, D_delay_wait);
 
-    // A pending timer can protect another hole. Keep the candidate
-    // until expiry but never emit a packet while Linux owns the decision.
-    // Revalidate queue, timestamps, RACK and DSACK on the next scan.
     if (native_pending(sk))
     {
         if (!r->yielded)
             atomic_inc(&rack_skips);
         r->yielded = true;
-        return;
+        return postpone(r, inet_csk(sk)->icsk_pending == ICSK_TIME_REO_TIMEOUT ? D_reo_wait : D_tlp_wait);
     }
 
     head = tcp_rtx_queue_head(sk);
-    if (!head || TCP_SKB_CB(head)->seq != r->seq ||
-        (TCP_SKB_CB(head)->sacked & TCPCB_SACKED_ACKED) ||
-        !(TCP_SKB_CB(head)->sacked & TCPCB_SACKED_RETRANS) ||
-        tcp_skb_timestamp_us(head) > r->sent_us || !tp->snd_wnd ||
-        tp->rcv_nxt != ntohl(tcp_hdr(skb)->ack_seq) ||
-        !skb_dst(skb) || skb_dst(skb) != __sk_dst_get(sk) || READ_ONCE(skb_dst(skb)->obsolete) > 0)
-        goto discard;
-    if (!timeout && (!tp->sacked_out || tp->snd_nxt - tp->snd_una < tp->snd_wnd / (hol ? 4 : 2)))
-        goto discard;
+    if (!head)
+        return discard_copy(r, D_no_head);
+    if (TCP_SKB_CB(head)->seq != r->seq)
+        return discard_copy(r, D_different_head);
+    if (TCP_SKB_CB(head)->sacked & TCPCB_SACKED_ACKED)
+        return discard_copy(r, D_sacked);
+    if (tcp_skb_timestamp_us(head) > r->sent_us)
+        return discard_copy(r, D_newer_retry);
+    if (!tp->snd_wnd)
+        return discard_copy(r, D_zero_window);
+    if (tp->rcv_nxt != ntohl(tcp_hdr(skb)->ack_seq))
+        return discard_copy(r, D_peer_data);
+    if (!skb_dst(skb) || skb_dst(skb) != __sk_dst_get(sk))
+        return discard_copy(r, D_route_change);
+    if (READ_ONCE(skb_dst(skb)->obsolete) > 0)
+        return discard_copy(r, D_route_stale);
 
-    // A single data copy at most per SACK-active hole. Do not race
-    // RACK when it has already seen a later transmission.
+    // An empty ACK query does not replay payload. Keep it available
+    // when Linux clears the retransmit flag or the data budget is empty.
+    if (timeout && (!r->waiting || tp->segs_in == r->segs_in))
+    {
+        enum decision result;
+        u32 delay;
+
+        // Reserve the last 16 queries for long backoffs. At 200 ms RTT
+        // a constant interval would exhaust the budget before an 8 s cut ends.
+        if (r->probes < 4)
+            delay = max_t(u32, 100000, rtt / 2);
+        else if (r->probes < 8)
+            delay = max_t(u32, 200000, rtt);
+        else
+            delay = max_t(u32, 850000, 3 * rtt);
+
+        if (r->probes >= 24)
+            return discard_copy(r, D_probe_limit);
+        r->segs_in = tp->segs_in;
+        r->probes++;
+        r->due = jiffies + usecs_to_jiffies(delay);
+        result = ask_peer(r, ca);
+        if (result != D_probe_sent)
+            return discard_copy(r, result);
+        record_decision(r, result);
+        r->waiting = true;
+        return;
+    }
+    if (!(TCP_SKB_CB(head)->sacked & TCPCB_SACKED_RETRANS))
+        return discard_copy(r, D_not_retrans);
+    if (r->attempts >= 3)
+        return discard_copy(r, D_hole_budget);
+    if (!r->attempts && tp->bytes_acked - r->acked < (u64)(skb->len - skb_transport_offset(skb) -
+                                                           tcp_hdr(skb)->doff * 4) *
+                                                         32)
+        return discard_copy(r, D_byte_budget);
     if (hol && r->attempts)
     {
         atomic_inc(&head_deferred);
-        goto discard;
+        return discard_copy(r, D_repeated_copy);
     }
-    if (hol && (tp->rack.mstamp >= r->sent_us || tp->rack.reo_wnd_steps > 1 ||
-                tp->rack.dsack_seen || tp->dsack_dups != r->dsack))
+    if (tp->rack.mstamp >= r->sent_us || tp->rack.dsack_seen || tp->dsack_dups != r->dsack ||
+        (hol && tp->rack.reo_wnd_steps > 1))
     {
         if (!r->yielded)
             atomic_inc(&rack_skips);
-        goto discard;
+        if (tp->rack.mstamp >= r->sent_us)
+            return discard_copy(r, D_rack_newer);
+        if (tp->rack.dsack_seen)
+            return discard_copy(r, D_dsack_live);
+        if (tp->dsack_dups != r->dsack)
+            return discard_copy(r, D_dsack_changed);
+        return discard_copy(r, D_rack_window);
     }
-
-    // Distinguish silence from a peer that still reports the same gap.
-    // Leave the native RTO schedule intact even if the reverse path is down.
-    if (timeout && (!r->waiting || tp->segs_in == r->segs_in))
-    {
-        if (r->probes >= 24)
-            goto discard;
-        r->segs_in = tp->segs_in;
-        r->probes++;
-        r->due = jiffies + usecs_to_jiffies(max_t(u32, 100000, rtt + rtt / 8));
-        r->waiting = ask_peer(r, ca);
-        return;
-    }
-    // Any new DSACK, delivery evidence or congestion still cancels rescue.
-    if (tp->rack.mstamp >= r->sent_us || tp->rack.dsack_seen ||
-        tp->dsack_dups != r->dsack || time_before(jiffies, r->cooldown) || congested(tp))
-        goto discard;
-    // Only relax the historical reordering multiplier on explicit opt-in.
-    // Observe two separate inbound intervals without cumulative or SACK
-    // progress, with a fresh empty probe between them. This does not
-    // establish that the incoming packets were responses to our probes.
+    if (time_before(jiffies, r->cooldown))
+        return discard_copy(r, D_cooldown);
+    if (congested(tp))
+        return discard_copy(r, D_queue_delay);
     if (tp->rack.reo_wnd_steps > 1)
     {
         if (!confirm_rto || inet_csk(sk)->icsk_retransmits < 3 || r->attempts ||
             !r->waiting || r->probes >= 24)
-            goto discard;
+            return discard_copy(r, D_confirm_required);
         if (!r->confirmed_once)
         {
+            enum decision result;
+
             r->segs_in = tp->segs_in;
             r->probes++;
             r->due = jiffies + usecs_to_jiffies(max_t(u32, 100000, rtt + rtt / 8));
-            if (!ask_peer(r, ca))
-                goto discard;
+            result = ask_peer(r, ca);
+            if (result != D_probe_sent)
+                return discard_copy(r, result);
+            record_decision(r, result);
             r->confirmed_once = true;
             return;
         }
@@ -455,6 +667,7 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     status = ip_local_out(sock_net(sk), sk, skb);
     if (net_xmit_eval(status) == 0)
     {
+        record_decision(r, D_sent);
         atomic_inc(&copies);
         if (hol)
         {
@@ -474,11 +687,9 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         if (timeout)
             atomic_inc(&rescues);
     }
+    else
+        record_decision(r, D_copy_output);
     ca->replaying = 0;
-    return;
-discard:
-    kfree_skb(skb);
-    r->copy = NULL;
 }
 
 static void scan(struct work_struct *work)
@@ -508,8 +719,9 @@ static void scan(struct work_struct *work)
             }
             ca->watch = NULL;
         }
+        if (r->copy)
+            discard_copy(r, D_closed);
         release_sock(sk);
-        kfree_skb(r->copy);
         sock_put(sk);
         kfree(r);
         atomic_dec(&pending);
@@ -579,45 +791,73 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     seq = ntohl(th->seq);
     len = skb->len - skb_transport_offset(skb) - th->doff * 4;
     ca = inet_csk_ca(sk);
-    if (ca->replaying || !tp->snd_wnd || !len)
+    if (ca->replaying || !len)
         return NF_ACCEPT;
     r = ca->watch;
     if (!r)
         r = track(sk, ca, tp);
     if (!r || seq != tp->snd_una || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt))
         return NF_ACCEPT;
-    atomic_inc(&head_retries);
-    note_native(r, seq, clamp_t(u32, tp->srtt_us >> 3, 20000, 500000));
-    if (r->feedback && r->feedback_seq == seq)
-        r->retried = true;
-    // A newer native transmission always supersedes the retained packet,
-    // even when it fails the admission checks below.
     if (r->copy)
     {
         atomic_inc(&head_replaced);
-        kfree_skb(r->copy);
-        r->copy = NULL;
+        discard_copy(r, D_replaced);
     }
-    if (skb_is_gso(skb) || len > tp->mss_cache || !tp->srtt_us || (tp->srtt_us >> 3) > 500000)
-        return NF_ACCEPT;
-    if (r->una == seq && r->attempts >= 3)
-        return NF_ACCEPT;
-    if (tp->bytes_acked - r->acked < (u64)len * 32 && !(r->attempts && r->una == seq))
-        return NF_ACCEPT;
-    // Retain eligible retries until the scanner can distinguish urgent
-    // recovery from ordinary speculation. Neither decision is final here.
-    if (!inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss &&
-        (!repeat_ready(r, tp, ca->group && READ_ONCE(ca->group->members) > 1) ||
-         congested(tp) || tp->rack.dsack_seen || tp->rack.reo_wnd_steps > 1 || time_before(jiffies, r->cooldown) ||
-         !tp->sacked_out || !tp->lost_out || tp->snd_nxt - seq < tp->snd_wnd / 4))
-        return NF_ACCEPT;
+    r->candidate = atomic_inc_return(&head_retries);
+    r->held = 0;
+    note_native(r, seq, clamp_t(u32, tp->srtt_us >> 3, 20000, 500000));
+    r->audited = r->native_count >= 2 || inet_csk(sk)->icsk_retransmits ||
+                 inet_csk(sk)->icsk_ca_state == TCP_CA_Loss;
+    if (r->feedback && r->feedback_seq == seq)
+        r->retried = true;
+    if (!tp->snd_wnd)
+        return decline(r, D_zero_window);
+    if (skb_is_gso(skb))
+        return decline(r, D_aggregate);
+    if (len > tp->mss_cache)
+        return decline(r, D_oversize);
+    if (!tp->srtt_us)
+        return decline(r, D_no_rtt);
+    if ((tp->srtt_us >> 3) > 500000)
+        return decline(r, D_high_rtt);
+    if (!inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss)
+    {
+        bool shared = ca->group && READ_ONCE(ca->group->members) > 1;
 
+        if (r->native_count < 2)
+            return decline(r, D_first_retry);
+        if (shared && r->native_count < 3)
+            return decline(r, D_shared_depth);
+        if (!severe_history(r, shared))
+        {
+            atomic_inc(&sparse_skips);
+            return decline(r, D_sparse_history);
+        }
+        if (tp->sacked_out < 32)
+            return decline(r, D_little_sack);
+        if (tp->snd_nxt - seq < tp->snd_wnd / 4)
+            return decline(r, D_little_flight);
+        if (!tp->lost_out)
+            return decline(r, D_no_loss);
+        if (congested(tp))
+            return decline(r, D_queue_delay);
+        if (tp->rack.dsack_seen)
+            return decline(r, D_dsack_live);
+        if (tp->rack.reo_wnd_steps > 1)
+            return decline(r, D_rack_window);
+        if (time_before(jiffies, r->cooldown))
+            return decline(r, D_cooldown);
+    }
     skb_dst_force(skb);
-    r->copy = skb_dst(skb) ? skb_copy(skb, GFP_ATOMIC) : NULL;
-    if (r->copy)
+    if (!skb_dst(skb))
+        return decline(r, D_no_route);
+    r->copy = skb_copy(skb, GFP_ATOMIC);
+    if (!r->copy)
+        return decline(r, D_allocation);
+
     {
         u32 rtt = max_t(u32, tp->srtt_us >> 3, 20000);
-        u32 delay = rtt + (r->stalled ? rtt / 8 : rtt / 3);
+        u32 delay = rtt + rtt / 8;
 
         // Shorten only a known SACK-active hole's initial wait. The
         // scanner still checks elapsed time, current head and RACK.
@@ -677,7 +917,8 @@ void brutal_repair_exit(void)
     list_for_each_entry_safe(r, tmp, &watches, node)
     {
         list_del(&r->node);
-        kfree_skb(r->copy);
+        if (r->copy)
+            discard_copy(r, D_closed);
         sock_put(r->sk);
         kfree(r);
     }

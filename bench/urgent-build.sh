@@ -4,7 +4,7 @@ set -euo pipefail
 export KERNEL_DIR
 if [ ! -f guest/tenth.ko ]; then bash "$PLUS/bench/backoff-build.sh"; fi
 mkdir -p eleventh packet32
-cp "$PLUS"/{brutal*.c,brutal.h,Makefile} eleventh/
+git -C "$PLUS" archive 298dde8 brutal.h brutal_cc.c brutal_rules.c brutal_sockopt.c brutal_repair.c Makefile | tar -x -C eleventh
 sed -i 's/\r$//' eleventh/{brutal*.c,brutal.h,Makefile}
 (cd eleventh; make -j4)
 cp eleventh/brutal.ko guest/eleventh.ko

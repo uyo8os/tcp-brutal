@@ -12,7 +12,10 @@ struct record {
     u32 rack_seq;
 };
 struct native_event { u64 at, rack; u32 seq, end, steps, dsack, rto; };
-#if defined(OBSERVER_32)
+#if defined(OBSERVER_48)
+static struct native_event events[48];
+static struct record flows[48];
+#elif defined(OBSERVER_32)
 static struct native_event events[32];
 static struct record flows[32];
 #elif defined(OBSERVER_24)
@@ -94,7 +97,10 @@ static void ack(void *ctx, struct sock *sk, const struct sk_buff *skb)
 static int show(char *buf, const struct kernel_param *kp)
 {
     int n = 0, i;
-#if defined(OBSERVER_32)
+#if defined(OBSERVER_48)
+    int start = kp->arg == flows ? 12 : (kp->arg == events ? 24 : (kp->arg ? 36 : 0));
+    for (i=start; i<ARRAY_SIZE(flows) && i<start+12; i++) {
+#elif defined(OBSERVER_32)
     int start = kp->arg == flows ? 12 : (kp->arg ? 24 : 0);
     for (i=start; i<ARRAY_SIZE(flows) && i<start+12; i++) {
 #elif defined(OBSERVER_24)
@@ -122,10 +128,13 @@ static int show(char *buf, const struct kernel_param *kp)
 }
 static const struct kernel_param_ops ops = {.get = show};
 module_param_cb(records, &ops, NULL, 0444);
-#ifdef OBSERVER_32
+#ifdef OBSERVER_48
+module_param_cb(end_records, &ops, &flows[36], 0444);
+#endif
+#if defined(OBSERVER_32) || defined(OBSERVER_48)
 module_param_cb(last_records, &ops, events, 0444);
 #endif
-#if defined(OBSERVER_24) || defined(OBSERVER_32)
+#if defined(OBSERVER_24) || defined(OBSERVER_32) || defined(OBSERVER_48)
 module_param_cb(tail_records, &ops, flows, 0444);
 #endif
 static void locate(struct tracepoint *t, void *data)

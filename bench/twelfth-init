@@ -1,0 +1,171 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /run/netns
+ipf=/bin/ip-full
+read rate mtu mode seeds </plan
+echo MEMORY $(cat /proc/sys/net/ipv4/tcp_mem)
+echo TIMING 3 SECONDS_HERE
+echo INJECTION INJECT_HERE
+echo PLAN $rate $mtu $mode $seeds
+for x in tcp_bbr veth sch_netem; do insmod /$x.ko; done
+rxmax=100663296
+txmax=67108864
+if [ "$mode" = multi ]; then export END_RESET=1; rxmax=2097152; txmax=2097152; fi
+for ns in s m r; do
+    $ipf netns add $ns
+    $ipf netns exec $ns sysctl -w net.ipv4.tcp_rmem="4096 131072 $rxmax" net.ipv4.tcp_wmem="4096 65536 $txmax" >/dev/null
+done
+$ipf netns exec m sysctl -w net.ipv4.ip_forward=1
+$ipf link add name tx type veth peer name left
+$ipf link add name rx type veth peer name right
+setup() {
+    $ipf link set dev $1 netns $2
+    $ipf -n $2 addr add $3/24 dev $1
+    $ipf -n $2 link set dev $1 mtu $mtu up
+    $ipf netns exec $2 /bin/ethtool-full -K $1 tso off gso off gro off >/dev/null
+}
+setup tx s 10.89.0.1
+setup left m 10.89.0.2
+setup right m 10.90.0.2
+setup rx r 10.90.0.1
+$ipf -n s route add default via 10.89.0.2
+$ipf -n r route add default via 10.90.0.2
+mid() { $ipf netns exec m /bin/tc-full "$@"; }
+run() {
+    rate=$1; test=$2; seed=$3; n=1
+    case $test in
+        ackcut|datacut) d=100; loss="random 0%";;
+        raw) d=1; loss="random 0%";;
+        clean) d=100; loss="random 0%";;
+        random) d=100; loss="random 5%";;
+        burst) d=100; loss="gemodel 1% 9% 100% 0%";;
+        multi) d=100; loss="random 5%"; n=48;;
+    esac
+    q=$((rate * 30000 / mtu))
+    mid qdisc del dev right root 2>/dev/null || true
+    mid qdisc replace dev right root netem limit $q delay ${d}ms loss $loss rate ${rate}mbit seed $seed
+    mid qdisc replace dev left root netem limit $q delay ${d}ms
+    echo START $alg $rate $test $seed
+    rm -f /tmp/read* /tmp/go /tmp/ready*
+    jobs=""
+    for i in $(seq 1 $n); do
+        $ipf netns exec s /flow $cc $i $rate /tmp/readyS$i >/tmp/s$i &
+        jobs="$jobs $!"
+    done
+    sleep 0.1
+    for i in $(seq 1 $n); do
+        $ipf netns exec r /flow recv $i $rate /tmp/readyR$i >/tmp/r$i &
+        jobs="$jobs $!"
+    done
+    for i in $(seq 1 600); do
+        if [ "$(ls /tmp/ready* 2>/dev/null | wc -l)" -eq "$((2*n))" ]; then break; fi
+        sleep 0.02
+    done
+    [ -e /tmp/readyS$n ]
+    /flow > /tmp/go
+    case $test in
+        ackcut|datacut)
+            dev=left
+            if [ "$test" = datacut ]; then dev=right; fi
+            sleep 7
+            echo CUT $dev $(/flow)
+            mid qdisc change dev $dev root netem limit $q delay 100ms loss 100% rate 1000mbit
+            sleep 8
+            mid -s qdisc show dev $dev | head -2
+            mid qdisc change dev $dev root netem limit $q delay 100ms loss 0% rate 1000mbit
+            echo RESTORE $dev $(/flow)
+            ;;
+    esac
+    for j in $jobs; do wait $j; done
+    for i in $(seq 1 $n); do
+        echo FLOW $alg $rate $test $seed $i $(cat /tmp/r$i /tmp/s$i)
+    done
+    for ns in s r; do
+        $ipf netns exec $ns cat /proc/net/netstat | awk -v ns=$ns '/^TcpExt:/ && !pos { for(i=1;i<=NF;i++) if($i=="TCPMemoryPressures")pos=i; next } /^TcpExt:/ && pos {print "PRESSURE",ns,$pos}'
+    done
+    cat /proc/net/sockstat | grep TCP
+    mid -s qdisc show dev right | head -2
+    if [ -e /sys/module/brutal/parameters/copies ]; then
+        echo REPAIR $alg $rate $test $seed $(cat /sys/module/brutal/parameters/copies)
+    fi
+    if [ -f /sys/module/brutal/parameters/candidates ]; then
+        echo ARMED $alg $rate $test $seed $(cat /sys/module/brutal/parameters/candidates)
+    fi
+    dir=/sys/module/brutal/parameters
+    if [ -f $dir/stalls ]; then
+        echo TIMER $alg $seed $(cat $dir/stalls) $(cat $dir/rescues) $(cat $dir/probes)
+    fi
+    if [ -f $dir/head_stalls ]; then
+        echo DUAL $alg $seed $(cat $dir/head_stalls) $(cat $dir/head_copies) $(cat $dir/rack_skips) $(cat $dir/watch_skips)
+    fi
+    sleep 0.3
+}
+echo RACK $($ipf netns exec s cat /proc/sys/net/ipv4/tcp_recovery)
+export AUTO_BUFFER=1
+for seed in $seeds; do
+    case $seed in
+        10009) order="guarded urgent rescue defer timer bbr base first off third fourth fifth seventh adaptive twelfth";;
+        10211) order="twelfth adaptive seventh fifth fourth third off first base bbr timer defer rescue urgent guarded";;
+        9277) order="off third fourth bbr adaptive defer guarded urgent rescue fifth seventh timer first twelfth base";;
+        10301|10711) order="guarded urgent adaptive";;
+        10457|10903) order="adaptive guarded urgent";;
+        10631|11057) order="urgent adaptive guarded";;
+        *) order="guarded";;
+    esac
+    echo STREAK STREAK_HERE
+    for alg in $order; do
+        cc=brutal
+        replay=0
+        case $alg in
+            bbr) cc=bbr;;
+            guarded) insmod /twelfth.ko redundancy=1 audit=$seed; replay=1;;
+            urgent) insmod /eleventh.ko redundancy=1; replay=1;;
+            adaptive) insmod /tenth.ko redundancy=1; replay=1;;
+            rescue) insmod /ninth.ko redundancy=1; replay=1;;
+            defer) insmod /defer.ko redundancy=1; replay=1;;
+            sixth) insmod /confirm.ko;;
+            timer) insmod /confirm.ko redundancy=1; replay=1;;
+            off) insmod /second.ko;;
+            *) insmod /$alg.ko;;
+        esac
+        insmod /observer.ko
+        insmod /arrival.ko replay=$replay inject=INJECT_HERE
+        run $rate "$mode" $seed
+        cat /sys/module/observer/parameters/records
+        cat /sys/module/observer/parameters/tail_records
+        cat /sys/module/observer/parameters/last_records
+        cat /sys/module/observer/parameters/end_records
+        cat /proc/arrival
+        cat /tmp/read[0-9]*
+        rmmod arrival
+        rmmod observer
+        if [ -f /sys/module/brutal/parameters/head_retries ]; then
+            cd /sys/module/brutal/parameters
+            echo DETAIL $alg $seed $(cat head_retries) $(cat head_replaced) $(cat head_deferred) $(cat head_acked) $(cat head_dsacks)
+            if [ -f emergencies ]; then echo URGENT $alg $seed $(cat emergencies); fi
+            if [ -f decisions ]; then
+                echo DECISIONS $alg $seed $(cat decisions)
+                if [ "$alg" = guarded ]; then dmesg -s 2097152 | sed -n "s/^.*BR12 $seed /AUDIT $seed /p"; fi
+            fi
+            if [ -f sparse_skips ]; then
+                echo BUDGET $alg $seed $(cat sparse_skips backoff_skips early_acks retreats relaxations)
+            fi
+            cd /
+        fi
+        if [ "$cc" = brutal ]; then
+            sleep 0.6
+            for j in $(seq 1 100); do
+                [ "$(cat /sys/module/brutal/refcnt)" = 0 ] && break
+                sleep 0.1
+            done
+            rmmod brutal
+        fi
+    done
+done
+echo COMPLETE
+poweroff -f

@@ -28,7 +28,7 @@ struct sock { u8 icsk_pending; };
 #define ICSK_TIME_LOSS_PROBE 5
 struct list_head { void *prev, *next; };
 struct brutal { struct repair *watch; };
-struct tcp_sock { u32 snd_una, sacked_out, delivered, srtt_us, snd_nxt, snd_wnd, dsack_dups; struct { u8 reo_wnd_steps; } rack; };
+struct tcp_sock { u32 snd_una, sacked_out, delivered, srtt_us, snd_nxt, snd_wnd, dsack_dups, segs_in; struct { u8 reo_wnd_steps; } rack; };
 static unsigned long jiffies;
 static int head_stalls;
 #define atomic_inc(p) (++*(p))
@@ -48,6 +48,8 @@ state += """
 #define NSEC_PER_USEC 1000
 #define div_u64(a,b) ((a)/(b))
 static int sparse_skips, backoff_skips, rack_skips, accepted;
+enum decision {D_spacing_wait,D_history_wait,D_age_wait,D_delay_wait,D_ack_wait,D_reo_wait,D_tlp_wait};
+static void postpone(struct repair *r,enum decision why){r->held=why+1;}
 static void admit(struct repair *r, struct tcp_sock *tp, bool shared, bool timeout) {
     bool ordinary, urgent, hol;
     u32 rtt=200000;
@@ -60,10 +62,15 @@ static void test_emergency(void) {
     struct tcp_sock tp={.snd_una=12,.sacked_out=32,.snd_wnd=4000,.snd_nxt=1012};
     struct repair r={.sk=&sk,.una=12,.native_seq=12,.native_count=2,.blocked=true,
                      .sent_us=200000,.penalty=2,.resume_at=9000,.next_head=4000};
-    jiffies=349;
+    jiffies=500;
+    admit(&r,&tp,false,false);
+    assert(!accepted && !severe_history(&r,false));
+    r.repeated=0x1f;
+    assert(severe_history(&r,false) && !severe_history(&r,true));
+    jiffies=299;
     admit(&r,&tp,false,false);
     assert(!accepted);
-    jiffies=350;
+    jiffies=300;
     admit(&r,&tp,false,false);
     assert(accepted==1 && r.penalty==2 && r.resume_at==9000);
     r.next_emergency=600;
@@ -73,8 +80,13 @@ static void test_emergency(void) {
     admit(&r,&tp,true,false);
     assert(accepted==1);
     r.native_count=3;
+    admit(&r,&tp,true,false);
+    assert(accepted==1);
+    r.deep=7;
+    assert(severe_history(&r,true));
     sk.icsk_pending=ICSK_TIME_REO_TIMEOUT;
     admit(&r,&tp,true,false);
+    assert(r.held==D_reo_wait+1);
     sk.icsk_pending=ICSK_TIME_LOSS_PROBE;
     admit(&r,&tp,true,false);
     assert(accepted==1 && rack_skips==1);
