@@ -96,6 +96,22 @@ python client.py -p 1234 example.com 50
 
 The example speaks to the module directly and works without a rule. **With a rule for the client's address in place, the rule's rate wins.**
 
+## Live controls (v2.0.16+)
+
+All three features default to off. Check the loaded version with `sudo brutalctl status`. Both the tool and loaded module must support live controls. If an older module is still in use after DKMS installation, schedule a reboot. Once upgraded, switches apply to existing and new Brutal connections on the host without a reload or sysctl changes.
+
+| Feature | Enable | Disable | When to try it |
+| --- | --- | --- | --- |
+| Adaptive receive-window protection | `sudo brutalctl window on` | `sudo brutalctl window off` | Try first for window-limited high-RTT single flows or video stalls. Adjusts pacing on subsequent rate updates. |
+| Selective redundancy | `sudo brutalctl redundancy on` | `sudo brutalctl redundancy off` | Repeated loss of native IPv4 head retransmissions with spare bandwidth. Leave off on congested or busy hosts unless measured benefits justify extra traffic. |
+| Double confirmation | `sudo brutalctl confirm on` | `sudo brutalctl confirm off` | Repeated timeouts with historical RACK reordering. Requires two checks before allowing an extra recovery attempt. |
+
+Enabling confirm enables redundancy. Disabling redundancy clears pending work and disables confirm. Disabling confirm alone leaves redundancy on. Window protection is independent.
+
+Use `sudo brutalctl status` for the loaded version, reference count, running and saved settings and statistics. Use `sudo brutalctl confirm status` for one switch (also window or redundancy). Changes save all three settings to `/etc/modprobe.d/zz-brutalctl.conf` across DKMS upgrades and normal modprobe loads. Direct insmod bypasses this file. The saved column covers only this file. Check other module options for conflicts. An unset file has no saved settings. Unrecognized files are protected against overwrite.
+
+`sudo brutalctl stats` reports current tracked sockets (pending) and cumulative counters since module load. Compare head_retries, candidates, copies, timeout sends (rescues) and associated head_dsacks against client stalls. These counters cannot establish earlier delivery. Disable redundancy if extra traffic gives no improvement.
+
 ## How it works
 
 **Brutal sends at the rate you set.** It does not probe for bandwidth like cubic or BBR. It paces packets at the configured rate, and when packets are lost it sends more so that the delivered rate stays at the target. This assumes you know the bandwidth of the path; set it too high and you only produce loss.

@@ -100,6 +100,31 @@ python client.py -p 1234 example.com 50
 
 示例程序会直接与内核模块通信，因此即使没有配置规则也能工作。**如果已经为客户端地址配置了规则，则以规则中的速率为准。**
 
+## v2.0.16 实时开关与恢复统计
+
+新装默认全部关闭。先用 `sudo brutalctl status` 核对正在运行的模块版本。工具和已加载模块都需要 v2.0.16 或更新版本。若 DKMS 已升级但内核仍在运行旧版，请安排维护重启，避免强制卸载占用中的模块。完成升级后切换功能无需卸载、断开连接或修改 sysctl。
+
+| 功能 | 开启 | 关闭 | 建议试用场景 |
+| --- | --- | --- | --- |
+| 自适应接收窗口保护 | `sudo brutalctl window on` | `sudo brutalctl window off` | 单流高延迟、接收窗口受限、视频分段加载停顿时优先单独试用。按对端通告窗口调节发送节奏，不扩大客户端缓冲。 |
+| 选择性冗余重发 | `sudo brutalctl redundancy on` | `sudo brutalctl redundancy off` | IPv4 队首原生重传反复丢失、链路仍有余量时试用。拥塞、流量敏感或高并发时先保持关闭。 |
+| 双重确认恢复 | `sudo brutalctl confirm on` | `sudo brutalctl confirm off` | 连续重传超时且历史 RACK 重排状态阻碍恢复时试用。两次检查满足条件才允许额外恢复，不修改系统 RACK 设置。 |
+
+`confirm on` 自动开启 `redundancy`，`redundancy off` 同时关闭 `confirm`。单独关闭 `confirm` 保留冗余。窗口保护独立。要全部关闭，依次执行 `sudo brutalctl redundancy off` 和 `sudo brutalctl window off`。
+
+开关作用于本机使用 Brutal 的已有和新连接，不会把其他 TCP 连接切换到 Brutal。窗口保护在后续速率更新时生效。开启冗余后从后续符合条件的 IPv4 重传开始跟踪，关闭会清理待处理项。内核缺少所需支持时开启会报错。
+
+```sh
+sudo brutalctl status              # 版本、模块引用数、三个开关和恢复统计
+sudo brutalctl window status       # 单项，也可换成 redundancy 或 confirm
+sudo brutalctl stats               # 仅恢复统计
+```
+
+- `running` 是实际状态，`saved by brutalctl` 是工具保存的配置。`unset` 表示尚未保存，`unrecognized` 表示无法识别，工具会拒绝覆盖。模块引用数不等于用户数。
+- 每次成功切换都会把三个开关一起保存到 `/etc/modprobe.d/zz-brutalctl.conf`。正常通过 modprobe 加载时恢复，DKMS 升级保留文件。旧版手写配置不会被删除。检查其他 `options brutal` 行有无冲突，避免重复设置。直接 insmod 不读取此文件。这里只保存开关，不保存路由或限速规则。
+- `pending` 是当前跟踪数，其余为模块加载以来的累计值，切换不会清零。`head_retries` 是观察到的原生队首重传，`candidates` 是候选数，`copies` 是补发数，`head_copies` 是队首补发数，`emergencies` 和 `rescues` 分别记录紧急和超时补发。`rescues` 不代表客户端提前收到数据，也不专指双重确认。`head_dsacks` 是关联的重复确认信号，不能直接当作晚到率。
+- 建议一次只改一个变量，对比相同时段的统计增量、单流吞吐、视频缓冲和排队延迟。若补发和 DSACK 增多且卡顿未改善，先关闭冗余。
+
 ## 工作原理
 
 **Brutal 会按照你设置的速率发送数据。** 它不会像 CUBIC 或 BBR 那样主动探测可用带宽，而是直接按照配置的速率进行数据包 pacing。当发生丢包时，它会发送更多数据，以尽量让实际成功送达的数据速率维持在目标值。

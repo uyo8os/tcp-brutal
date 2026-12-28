@@ -3,7 +3,7 @@
 #include <linux/math64.h>
 #include "brutal.h"
 
-static bool window_guard;
+bool window_guard;
 module_param(window_guard, bool, 0444);
 MODULE_PARM_DESC(window_guard, "Adaptive receive-window pacing for single-flow loss recovery (experimental)");
 
@@ -178,7 +178,7 @@ void brutal_update_rate(struct sock *sk)
     }
     // This is a new-data pacing hint. Yield to the kernel on a timeout,
     // pending retransmission, or a shared budget. Never alter RACK or RTO.
-    if (window_guard && !brutal->pressure && !inet_csk(sk)->icsk_retransmits &&
+    if (READ_ONCE(window_guard) && !brutal->pressure && !inet_csk(sk)->icsk_retransmits &&
         inet_csk(sk)->icsk_ca_state != TCP_CA_Loss && tp->lost_out <= tp->retrans_out &&
         (!brutal->group || READ_ONCE(brutal->group->members) == 1))
         rate = brutal_guard_rate(rate, bdp, base, loss, tp->snd_wnd, tp->mss_cache,

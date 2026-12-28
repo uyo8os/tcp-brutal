@@ -1,0 +1,74 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+insmod /virtio_blk.ko
+sleep 1
+mount -t ext4 /dev/vda /etc/modprobe.d
+/sbin/modprobe "$(cat /etc/modules-load.d/brutal.conf)"
+p=/sys/module/brutal/parameters
+check() { test "$(cat "$p/features")" = "$1"; }
+toggle() {
+    brutalctl "$1" "$2" >/dev/null
+    check "$3"
+}
+brutalctl status
+case "$(cat /proc/cmdline)" in
+*phase=live*)
+    check 0
+    ip link set lo up
+    ip link set lo mtu 1500
+    insmod /sch_netem.ko
+    ethtool -K lo tso off gso off gro off
+    /sbin/tc qdisc add dev lo root netem delay 5ms loss 3% seed 10009
+    /traffic &
+    pid=$!
+    sleep 2
+    before=$(cat /progress)
+    toggle window on 1
+    toggle confirm on 7
+    sleep 2
+    /sbin/tc qdisc change dev lo root netem loss 100%
+    sleep 2
+    brutalctl stats
+    test "$(cat "$p/pending")" -gt 0
+    toggle redundancy off 1
+    test "$(cat "$p/pending")" = 0
+    toggle confirm on 7
+    /sbin/tc qdisc change dev lo root netem delay 5ms loss 3% seed 10009
+    sleep 5
+    for i in $(seq 1 16); do
+        toggle window off 6
+        toggle confirm off 2
+        toggle redundancy off 0
+        test "$(cat "$p/pending")" = 0
+        toggle confirm on 6
+        toggle redundancy off 0
+        toggle redundancy on 2
+        toggle window on 3
+        toggle confirm on 7
+    done
+    after=$(cat /progress)
+    echo "progress $before -> $after"
+    test "$after" -gt "$before"
+    touch /stop
+    wait "$pid"
+    brutalctl stats
+    mount -o remount,ro /dev/vda /etc/modprobe.d
+    if brutalctl window off; then exit 1; fi
+    check 7
+    ;;
+*phase=restart*)
+    check 7
+    toggle redundancy off 1
+    toggle window off 0
+    ;;
+*phase=off*) check 0 ;;
+*) exit 1 ;;
+esac
+umount /etc/modprobe.d
+echo PASS-live16
+poweroff -f

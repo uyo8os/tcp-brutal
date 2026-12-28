@@ -19,6 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define RULES_PATH "/proc/net/tcp_brutal/rules"
@@ -30,6 +32,8 @@ static int usage(void)
           "       brutalctl add <prefix>[/<len>] <rate_mbps> [gain=<tenths>] [nolock] [noroute]\n"
           "       brutalctl del <prefix>[/<len>]\n"
           "       brutalctl flush\n"
+          "       brutalctl status | stats\n"
+          "       brutalctl window|redundancy|confirm on|off|status\n"
           "\n"
           "All connections to the prefix share the rate as one group. add also installs\n"
           "the route that makes the kernel use brutal for the prefix (ip route replace\n"
@@ -330,6 +334,221 @@ static int add_rule(int argc, char **argv)
     return 0;
 }
 
+#define SYS_BRUTAL "/sys/module/brutal/"
+#define CONFIG_DIR "/etc/modprobe.d"
+#define CONFIG_FILE CONFIG_DIR "/zz-brutalctl.conf"
+#define CONFIG_LINE "options brutal window_guard=%d redundancy=%d confirm_rto=%d\n"
+#define CONFIG_FORMAT "# Managed by brutalctl\n" CONFIG_LINE
+
+static const char *const features[] = {"window", "redundancy", "confirm"};
+
+static int read_value(const char *key, char *buf, size_t size)
+{
+    char path[160];
+    snprintf(path, sizeof(path), SYS_BRUTAL "%s", key);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return -1;
+    ssize_t n = read(fd, buf, size - 1);
+    int saved = errno;
+    close(fd);
+    if (n <= 0)
+    {
+        errno = n ? saved : EIO;
+        return -1;
+    }
+    buf[n] = 0;
+    buf[strcspn(buf, "\n")] = 0;
+    return 0;
+}
+
+static int current_mask(void)
+{
+    char buf[32];
+    if (read_value("parameters/features", buf, sizeof(buf)) < 0)
+        return -1;
+    if (strlen(buf) != 1 || !strchr("012367", buf[0]))
+    {
+        errno = EINVAL;
+        return -1;
+    }
+    return buf[0] - '0';
+}
+
+static int apply_mask(int mask)
+{
+    int fd = open(SYS_BRUTAL "parameters/features", O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    char value = '0' + mask;
+    ssize_t n = write(fd, &value, 1);
+    int saved = errno;
+    close(fd);
+    if (n == 1)
+        return 0;
+    errno = n < 0 ? saved : EIO;
+    return -1;
+}
+
+static int format_config(char *buf, size_t size, int mask)
+{
+    return snprintf(buf, size, CONFIG_FORMAT, !!(mask & 1), !!(mask & 2), !!(mask & 4));
+}
+
+/* Never replace unrelated contents, even if a user chose the same filename. */
+static int saved_mask(void)
+{
+    char line[256], expected[256];
+    int fd = open(CONFIG_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return errno == ENOENT ? -1 : -2;
+    ssize_t n = read(fd, line, sizeof(line));
+    close(fd);
+    for (int mask = 0; mask <= 7; mask++)
+    {
+        if (mask == 4 || mask == 5)
+            continue;
+        if (n == format_config(expected, sizeof(expected), mask) && !memcmp(expected, line, n))
+            return mask;
+    }
+    return -2;
+}
+
+static int save_features(int old, int mask, int dir)
+{
+    char tmp[] = CONFIG_DIR "/.brutalctl.XXXXXX", buf[256];
+    int n = format_config(buf, sizeof(buf), mask);
+    int fd = mkstemp(tmp);
+    if (fd < 0)
+    {
+        perror("create " CONFIG_FILE);
+        return 1;
+    }
+    int failed = write(fd, buf, n) != n || fchmod(fd, 0644) || fsync(fd);
+    if (close(fd) || failed)
+    {
+        perror("prepare " CONFIG_FILE);
+        goto fail;
+    }
+    if (apply_mask(mask))
+    {
+        perror("change brutal features");
+        goto fail;
+    }
+    if (rename(tmp, CONFIG_FILE))
+    {
+        perror("save " CONFIG_FILE);
+        if (apply_mask(old))
+            perror("runtime rollback failed, check brutalctl status");
+        goto fail;
+    }
+    if (fsync(dir))
+    {
+        perror("settings applied but directory sync failed");
+        return 1;
+    }
+    if (current_mask() != mask || saved_mask() != mask)
+    {
+        fputs("Settings changed concurrently. Check brutalctl status.\n", stderr);
+        return 1;
+    }
+    return 0;
+fail:
+    unlink(tmp);
+    return 1;
+}
+
+static int show_stats(void)
+{
+    static const char *const keys[] = {
+        "pending", "head_retries", "candidates", "copies", "head_copies", "emergencies",
+        "probes", "rescues", "head_dsacks", "rack_skips", "watch_skips", "stalls", "retreats"};
+    char key[80], buf[64];
+    puts("Recovery counters since module load (pending is a gauge)");
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+    {
+        snprintf(key, sizeof(key), "parameters/%s", keys[i]);
+        if (read_value(key, buf, sizeof(buf)))
+        {
+            puts("Recovery statistics unavailable");
+            return 1;
+        }
+        printf("  %-18s %s\n", keys[i], buf);
+    }
+    return 0;
+}
+
+static int feature_cmd(int which, const char *action)
+{
+    int change = strcmp(action, "status") != 0;
+    int on = !strcmp(action, "on");
+    int dir = -1;
+    if (change && !on && strcmp(action, "off"))
+        return usage();
+    if (change && mkdir(CONFIG_DIR, 0755) && errno != EEXIST)
+    {
+        perror(CONFIG_DIR);
+        return 1;
+    }
+    dir = open(CONFIG_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if ((dir < 0 && (change || errno != ENOENT)) ||
+        (dir >= 0 && flock(dir, change ? LOCK_EX : LOCK_SH)))
+    {
+        perror("lock " CONFIG_DIR);
+        if (dir >= 0)
+            close(dir);
+        return 1;
+    }
+    int result = 1;
+    int runtime = current_mask();
+    int saved = saved_mask();
+    if (runtime < 0)
+    {
+        fputs("Cannot read brutal runtime features. Load tcp-brutal 2.0.16 or later and check permissions.\n", stderr);
+        if (change)
+            goto done;
+    }
+    if (change)
+    {
+        if (saved == -2)
+        {
+            fputs("Refusing to overwrite unrecognized " CONFIG_FILE "\n", stderr);
+            goto done;
+        }
+        int target = on ? runtime | (1 << which) : runtime & ~(1 << which);
+        if (which == 2 && on)
+            target |= 2;
+        if (which == 1 && !on)
+            target &= ~4;
+        if (save_features(runtime, target, dir))
+            goto done;
+        if ((target ^ runtime) & ~(1 << which))
+            puts(on ? "Enabled redundancy for confirm" : "Disabled confirm with redundancy");
+        saved = runtime = target;
+        which = -1;
+    }
+    char buf[64];
+    if (!read_value("version", buf, sizeof(buf)))
+        printf("TCP Brutal %s\n", buf);
+    if (!read_value("refcnt", buf, sizeof(buf)))
+        printf("Module references %s\n", buf);
+    printf("%-14s %-10s saved by brutalctl\n", "Feature", "running");
+    for (int i = 0; i < 3; i++)
+        if (which < 0 || which == i)
+            printf("%-14s %-10s %s\n", features[i], runtime < 0 ? "unknown" : runtime & (1 << i) ? "on"
+                                                                                                 : "off",
+                   saved == -2 ? "unrecognized" : saved == -1    ? "unset"
+                                              : saved & (1 << i) ? "on"
+                                                                 : "off");
+    result = runtime < 0 || saved == -2;
+    if (!change && which == -1 && runtime >= 0)
+        show_stats();
+done:
+    if (dir >= 0)
+        close(dir);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     char cmd[256];
@@ -337,6 +556,13 @@ int main(int argc, char **argv)
 
     if (argc < 2)
         return usage();
+    if (!strcmp(argv[1], "status") && argc == 2)
+        return feature_cmd(-1, "status");
+    if (!strcmp(argv[1], "stats") && argc == 2)
+        return show_stats();
+    for (int i = 0; i < 3; i++)
+        if (!strcmp(argv[1], features[i]))
+            return argc == 3 ? feature_cmd(i, argv[2]) : usage();
     if (!strcmp(argv[1], "list") || !strcmp(argv[1], "ls"))
         return argc == 2 ? list_rules() : usage();
     if (!strcmp(argv[1], "add"))
