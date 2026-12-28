@@ -1,0 +1,143 @@
+TEST-bbr
+Mbps=7.43 max_segment_ms=1286.9 max_wait_ms=611.0 slow=1
+TEST-ten
+Mbps=11.65 max_segment_ms=821.4 max_wait_ms=630.9 slow=0
+candidates=0
+copies=0
+watch_skips=0
+TEST-old
+Mbps=14.51 max_segment_ms=760.5 max_wait_ms=158.8 slow=0
+candidates=0
+copies=0
+watch_skips=0
+TEST-lab
+Mbps=9.45 max_segment_ms=834.5 max_wait_ms=644.1 slow=0
+candidates=0
+copies=0
+watch_skips=0
+TEST-off
+Mbps=15.33 max_segment_ms=762.3 max_wait_ms=155.6 slow=0
+candidates=0
+copies=0
+watch_skips=0
+PASS pairs=128 switches=512 verified=64
+COMPLETE
+[   32.705633] reboot: Power down
+RUN-1
+TEST-off
+Mbps=12.57 max_segment_ms=786.3 max_wait_ms=165.7 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-1
+TEST-lab
+Mbps=13.71 max_segment_ms=764.0 max_wait_ms=155.9 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-1
+TEST-old
+Mbps=11.53 max_segment_ms=774.6 max_wait_ms=531.4 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-1
+TEST-ten
+Mbps=14.54 max_segment_ms=770.6 max_wait_ms=157.7 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-1
+TEST-bbr
+Mbps=7.16 max_segment_ms=1735.0 max_wait_ms=889.9 slow=2
+RUN-2
+TEST-off
+Mbps=13.59 max_segment_ms=783.9 max_wait_ms=540.6 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-2
+TEST-lab
+Mbps=11.84 max_segment_ms=760.7 max_wait_ms=156.7 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-2
+TEST-old
+Mbps=14.72 max_segment_ms=624.3 max_wait_ms=158.6 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-2
+TEST-ten
+Mbps=15.54 max_segment_ms=626.1 max_wait_ms=168.0 slow=0
+candidates=0
+copies=0
+watch_skips=0
+probes=0
+rescues=0
+RUN-2
+TEST-bbr
+Mbps=7.26 max_segment_ms=1404.9 max_wait_ms=618.5 slow=1
+RUN-cut
+TEST-lab
+Mbps=5.05 max_segment_ms=7279.8 max_wait_ms=7221.9 slow=1
+candidates=4
+copies=0
+watch_skips=0
+probes=13
+rescues=0
+RUN-cut
+TEST-old
+Mbps=5.20 max_segment_ms=6844.5 max_wait_ms=6605.5 slow=1
+candidates=4
+copies=0
+watch_skips=0
+probes=14
+rescues=0
+PASS pairs=128 switches=512 verified=64
+COMPLETE
+[   83.016402] reboot: Power down
+RUN-cut
+TEST-lab
+Mbps=3.54 max_segment_ms=11529.0 max_wait_ms=11332.8 slow=1
+candidates=4
+copies=0
+watch_skips=0
+probes=16
+rescues=0
+aggregate=2
+replaced=3
+advanced=1
+delay_wait=4
+probe_sent=16
+RUN-cut
+TEST-old
+Mbps=2.94 max_segment_ms=14432.9 max_wait_ms=14376.7 slow=1
+candidates=4
+copies=0
+watch_skips=0
+probes=16
+rescues=0
+aggregate=1
+replaced=3
+delay_wait=4
+probe_sent=16
+closed=1
+PASS pairs=128 switches=512 verified=64
+COMPLETE
+[   38.489264] reboot: Power down

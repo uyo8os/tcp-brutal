@@ -1,0 +1,46 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+ip link set lo mtu 1500 up
+insmod /sch_netem.ko
+insmod /tcp_bbr.ko
+ethtool -K lo tso off gso off gro off
+for run in 1 2 cut cut8; do
+if [ "$run" = cut8 ]; then duration=8; run=cut; else duration=6; fi
+for mode in off lab old ten bbr; do
+    if [ "$run" = cut ]; then case "$mode" in old|lab) ;; *) continue;; esac; fi
+    echo RUN-$run-duration-$duration
+    echo TEST-$mode
+    cc=brutal
+    case $mode in
+        bbr) cc=bbr;;
+        ten) insmod /ten.ko;;
+        off) insmod /lab.ko;;
+        *) insmod /$mode.ko redundancy=1 confirm_rto=1;;
+    esac
+    /bin/tc-full qdisc add dev lo root netem delay 75ms loss 2% limit 4096
+    if [ "$run" = cut ]; then
+        (sleep 1; /bin/tc-full qdisc change dev lo root netem delay 75ms loss 100%; sleep "$duration"; /bin/tc-full qdisc change dev lo root netem delay 75ms loss 0%) &
+    fi
+    /segments "$cc"
+    /bin/tc-full qdisc del dev lo root
+    if [ "$cc" = brutal ]; then
+        for stat in candidates copies watch_skips probes rescues; do
+            echo $stat=$(cat /sys/module/brutal/parameters/$stat)
+        done
+        if [ -f /sys/module/brutal/parameters/decisions ]; then grep -v "=0$" /sys/module/brutal/parameters/decisions || true; fi
+        sleep 1
+        rmmod brutal
+    fi
+done
+done
+insmod /lab.ko redundancy=1 confirm_rto=1
+/churn
+sleep 1
+rmmod brutal
+echo COMPLETE
+poweroff -f

@@ -77,10 +77,12 @@ struct repair
     struct sk_buff *copy;
     u64 sent_us, acked;
     u32 una, delivered, dsack, seq, last_dsack;
-    unsigned long progress, due, expiry, cooldown;
+    unsigned long idle, progress, due, expiry, cooldown;
     u32 segs_in;
     u8 attempts, probes;
     bool waiting, confirmed_once;
+    u8 initial_reo;
+    unsigned long confirm_after;
     bool stalled;
     unsigned long una_at, sack_at, next_head;
     u32 sacked, new_sacks;
@@ -199,7 +201,8 @@ static bool severe_history(const struct repair *r, bool shared)
 {
     if (shared)
         return hweight16(r->deep >> 1) >= 2;
-    return clustered(r) || (r->native_count >= 3 && (r->repeated >> 1));
+    // Three spaced retries on this exact head suffice even on a new flow.
+    return clustered(r) || r->native_count >= 3;
 }
 
 static void quiet_down(struct repair *r, u32 rtt)
@@ -365,13 +368,18 @@ static const char *const decision_name[D_count] = {
     [D_closed] = "closed",
 };
 static atomic64_t decisions[D_count];
+static DEFINE_PER_CPU(atomic64_t, first_retries);
 
 static int decision_get(char *buf, const struct kernel_param *kp)
 {
-    int i, n = 0;
+    int i, cpu, n = 0;
+    s64 first = 0;
+
+    for_each_possible_cpu(cpu)
+        first += atomic64_read(&per_cpu(first_retries, cpu));
 
     for (i = 0; i < D_count; i++)
-        n += scnprintf(buf + n, PAGE_SIZE - n, "%s=%lld\n", decision_name[i], atomic64_read(&decisions[i]));
+        n += scnprintf(buf + n, PAGE_SIZE - n, "%s=%lld\n", decision_name[i], i == D_first_retry ? first : atomic64_read(&decisions[i]));
     return n;
 }
 
@@ -382,7 +390,10 @@ static void record_decision(struct repair *r, enum decision why)
 {
     struct sock *sk = r->sk;
 
-    atomic64_inc(&decisions[why]);
+    if (why == D_first_retry)
+        atomic64_inc(raw_cpu_ptr(&first_retries));
+    else
+        atomic64_inc(&decisions[why]);
     if (audit && (r->audited || inet_csk(sk)->icsk_retransmits))
         pr_info("BR12 %u %llu %u %u %u %u %u %s\n", audit, div_u64(ktime_get_ns(), NSEC_PER_USEC),
                 sk->sk_num, r->candidate, r->native_seq, r->native_count, inet_csk(sk)->icsk_retransmits,
@@ -494,6 +505,7 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         r->progress = jiffies;
         r->stalled = false;
         r->confirmed_once = false;
+        r->waiting = false;
     }
     if (r->last_dsack != tp->dsack_dups)
     {
@@ -550,7 +562,8 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
     // A response to an empty query can be checked on the next tick;
     // the long inter-probe interval applies only while still silent.
     if (time_before(jiffies, r->due) &&
-        !(timeout && r->waiting && !r->confirmed_once && tp->segs_in != r->segs_in))
+        !(timeout && r->waiting && tp->segs_in != r->segs_in &&
+          (!r->confirmed_once || time_after_eq(jiffies, r->confirm_after))))
         return postpone(r, D_delay_wait);
 
     if (native_pending(sk))
@@ -639,8 +652,11 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
         return discard_copy(r, D_queue_delay);
     if (tp->rack.reo_wnd_steps > 1)
     {
-        if (!confirm_rto || inet_csk(sk)->icsk_retransmits < 3 || r->attempts ||
-            !r->waiting || r->probes >= 24)
+        // Only relax the RTO count for a stable historical window on a lone flow.
+        if (!confirm_rto || !timeout || r->attempts || !r->waiting ||
+            tp->rack.reo_wnd_steps > r->initial_reo ||
+            inet_csk(sk)->icsk_retransmits < (shared ? 3 : 2) ||
+            (!r->confirmed_once && r->probes >= 24))
             return discard_copy(r, D_confirm_required);
         if (!r->confirmed_once)
         {
@@ -653,6 +669,7 @@ static void inspect(struct repair *r, struct brutal *ca, struct tcp_sock *tp)
             if (result != D_probe_sent)
                 return discard_copy(r, result);
             record_decision(r, result);
+            r->confirm_after = jiffies + usecs_to_jiffies(rtt);
             r->confirmed_once = true;
             return;
         }
@@ -710,7 +727,8 @@ static void scan(struct work_struct *work)
         lock_sock(sk);
         if (inet_csk(sk)->icsk_ca_ops == &tcp_brutal_ops && ca->watch == r)
         {
-            if (sk->sk_state == TCP_ESTABLISHED && tcp_sk(sk)->packets_out)
+            if (sk->sk_state == TCP_ESTABLISHED && tcp_sk(sk)->packets_out &&
+                (r->copy || r->feedback || r->penalty || time_before(jiffies, r->idle)))
             {
                 inspect(r, ca, tcp_sk(sk));
                 list_add_tail(&r->node, &keep);
@@ -793,11 +811,16 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
     ca = inet_csk_ca(sk);
     if (ca->replaying || !len)
         return NF_ACCEPT;
+    // Allocate a watcher only on a native head retry, never on fresh data.
+    if (seq != tp->snd_una || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt))
+        return NF_ACCEPT;
     r = ca->watch;
     if (!r)
         r = track(sk, ca, tp);
-    if (!r || seq != tp->snd_una || !before(seq, tp->snd_nxt) || after(seq + len, tp->snd_nxt))
+    if (!r)
         return NF_ACCEPT;
+    // Retire idle watches after the retry history expires.
+    r->idle = jiffies + usecs_to_jiffies(32 * clamp_t(u32, tp->srtt_us >> 3, 20000, 500000));
     if (r->copy)
     {
         atomic_inc(&head_replaced);
@@ -848,6 +871,12 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         if (time_before(jiffies, r->cooldown))
             return decline(r, D_cooldown);
     }
+    // Avoid copying candidates that cannot pass the per-hole budget.
+    if (r->una == seq && r->attempts >= 3)
+        return decline(r, D_hole_budget);
+    if (r->una == seq && r->attempts && !inet_csk(sk)->icsk_retransmits &&
+        inet_csk(sk)->icsk_ca_state != TCP_CA_Loss)
+        return decline(r, D_repeated_copy);
     skb_dst_force(skb);
     if (!skb_dst(skb))
         return decline(r, D_no_route);
@@ -869,6 +898,7 @@ static unsigned int protect_retransmit(void *priv, struct sk_buff *skb, const st
         r->counted = false;
         r->yielded = false;
         r->seq = seq;
+        r->initial_reo = tp->rack.reo_wnd_steps;
         r->dsack = tp->dsack_dups;
         r->sent_us = max_t(u64, tp->tcp_mstamp, tcp_skb_timestamp_us(skb));
         r->due = jiffies + usecs_to_jiffies(delay);

@@ -92,8 +92,16 @@ void brutal_update_rate(struct sock *sk)
 
     // Keep recovery moving when several adjacent segments were lost.
     // No increase to the shared wire rate. Respect the configured gain.
-    if (!brutal->pressure && loss && brutal->burst)
-        cwnd += min_t(u64, cwnd / 4, brutal->burst);
+    if (!brutal->pressure && loss)
+    {
+        // v1 loss-proportional recovery room, bounded to 10%. Do not
+        // grant it when the peer's window is already the tighter limit.
+        u64 extra = min_t(u64, cwnd / 4, brutal->burst);
+
+        if ((u64)tp->snd_wnd > bdp && rtt <= base + base / 32)
+            extra = max(extra, div_u64(cwnd * min(loss, 50U), 500));
+        cwnd += extra;
+    }
 
     // In a group, cwnd and sk_pacing_rate are sized for the full group rate so
     // that a member can take all of it at any moment; the group clock decides
@@ -105,17 +113,35 @@ void brutal_update_rate(struct sock *sk)
     // wakeup, but only while RTT remains near the floor. Reservations
     // still use the original group budget, including retransmitted bytes.
     if (brutal->group && !brutal->pressure)
-        rate += rate / 2;
-    // v4: leave the group clock alone. Ease only new data when the
-    // cumulative ACK is stationary and SACKed payload occupies the window.
-    if (tp->sacked_out && !brutal->pressure && tp->lost_out <= tp->retrans_out &&
-        tp->snd_wnd >= 64 * tp->mss_cache && (u64)tp->snd_wnd < 2 * bdp &&
-        (u32)(tp->tcp_mstamp - brutal->progress_us) >= rtt / 2)
     {
-        u64 occupied = div_u64((u64)tp->sacked_out * tp->mss_cache * 100, tp->snd_wnd);
+        // Use the v6 group clock during concurrent recovery. Do not
+        // oscillate the catch-up rate with each member's DSACK history.
+        if (brutal->watch && READ_ONCE(brutal->group->members) == 1 &&
+            tp->lost_out <= tp->retrans_out && tp->snd_nxt - tp->snd_una >= tp->snd_wnd / 2 &&
+            brutal_head_blocked(brutal, tp))
+            rate += rate / 8;
+        else
+            rate += rate / 2;
+    }
+    // Spread the last fraction of a closing window across the expected
+    // feedback interval. Count all outstanding sequence space, including
+    // bytes still in flight. Never throttle a pending kernel retransmit.
+    if (tp->sacked_out && !brutal->pressure && tp->lost_out <= tp->retrans_out &&
+        tp->snd_wnd >= 64 * tp->mss_cache && base >= 40000)
+    {
+        u32 used = tp->snd_nxt - tp->snd_una;
+        u32 age = (u32)(tp->tcp_mstamp - brutal->progress_us);
 
-        if (occupied > 40)
-            rate = div_u64(rate * (100 - min_t(u64, 40, occupied - 40)), 100);
+        if (used >= tp->snd_wnd - tp->snd_wnd / 4 && age >= rtt / 4 &&
+            (u64)tp->sacked_out * tp->mss_cache >= tp->snd_wnd / 4)
+        {
+            u32 space = tp->snd_wnd - min(tp->snd_wnd, used);
+            u32 horizon = max(rtt / 4, rtt - min(rtt, age));
+            u64 drain = div_u64((u64)space * USEC_PER_SEC, horizon);
+
+            // Keep ACK feedback flowing even when the window is nearly full.
+            rate = min(rate, max(rate / 4, drain));
+        }
     }
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
 }

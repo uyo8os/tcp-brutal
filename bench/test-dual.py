@@ -22,7 +22,7 @@ typedef uint16_t u16;
 static int retreats, relaxations, early_acks;
 typedef uint64_t u64;
 typedef uint8_t u8;
-struct sock { u8 icsk_pending; };
+struct sock { u8 icsk_pending, icsk_retransmits; };
 #define inet_csk(sk) (sk)
 #define ICSK_TIME_REO_TIMEOUT 6
 #define ICSK_TIME_LOSS_PROBE 5
@@ -65,6 +65,9 @@ static void test_emergency(void) {
     jiffies=500;
     admit(&r,&tp,false,false);
     assert(!accepted && !severe_history(&r,false));
+    r.native_count=3;
+    assert(severe_history(&r,false) && !severe_history(&r,true));
+    r.native_count=2;
     r.repeated=0x1f;
     assert(severe_history(&r,false) && !severe_history(&r,true));
     jiffies=299;
@@ -99,7 +102,47 @@ static void test_emergency(void) {
     tp.snd_una++;
     admit(&r,&tp,false,false);
     assert(accepted==2);
+    r.stalled=r.waiting=r.confirmed_once=true;
+    r.due=900;
+    r.confirm_after=800;
+    tp.segs_in=1;
+    jiffies=799;
+    admit(&r,&tp,false,true);
+    assert(accepted==2);
+    jiffies=800;
+    admit(&r,&tp,false,true);
+    assert(accepted==3);
     jiffies=0;
+}
+"""
+# Exercise the exact historical-window veto, independently of packet I/O.
+gate = src[src.index("        if (!confirm_rto"):src.index("        if (!r->confirmed_once)")]
+state += """
+#define discard_copy(r,why) false
+static bool allowed(struct repair *r, struct tcp_sock *tp, bool shared, bool confirm_rto) {
+    struct sock *sk=r->sk;
+    bool timeout=sk->icsk_retransmits!=0;
+""" + gate + """
+    return true;
+}
+static void test_historical(void) {
+    struct sock sk={.icsk_retransmits=2};
+    struct repair r={.sk=&sk,.initial_reo=3,.waiting=true};
+    struct tcp_sock t={.rack={3}};
+    assert(allowed(&r,&t,false,true));
+    assert(!allowed(&r,&t,false,false));
+    assert(!allowed(&r,&t,true,true));
+    sk.icsk_retransmits=3;
+    assert(allowed(&r,&t,true,true));
+    t.rack.reo_wnd_steps++;
+    assert(!allowed(&r,&t,false,true));
+    t.rack.reo_wnd_steps--;
+    r.probes=24;
+    assert(!allowed(&r,&t,false,true));
+    r.confirmed_once=true;
+    assert(allowed(&r,&t,false,true));
+    r.attempts=1;
+    assert(!allowed(&r,&t,false,true));
 }
 """
 test = """
@@ -114,6 +157,7 @@ static void tick(struct repair *r, struct tcp_sock *t, unsigned ms, unsigned n) 
 }
 int main(void) {
     test_emergency();
+    test_historical();
     struct tcp_sock h = {.snd_una=UINT_MAX-1, .snd_nxt=498, .snd_wnd=1024, .sacked_out=64};
     struct repair n = {0}, other = {0};
     for (int seq=1;seq<=2;seq++) {
