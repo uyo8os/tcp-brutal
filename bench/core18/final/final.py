@@ -6,6 +6,9 @@ import re
 import statistics
 from pathlib import Path
 
+serial = Path("segments.py").exists()
+baseline = "24f6840" if serial else "60a7d0b"
+
 rows = []
 for f in sorted(Path("data").glob("*")):
     mem, duration, profile, seed, alg = f.name.split("-")
@@ -23,7 +26,7 @@ for f in sorted(Path("data").glob("*")):
         assert f"MODULE {digest} /{alg}.ko" in s
         assert s.count("STATS ") == (1 if duration == "20" else 2)
         if alg == "prev":
-            ver = "2.0.18-60a7d0b"
+            ver = "2.0.18-" + baseline
         assert all(v == '0' for v in re.findall(r'(?:copies|probes|rescues|candidates)=(\d+)',s))
     else:
         ver = "BBR"
@@ -75,7 +78,7 @@ if len(rows) != len(expected) or {f.name for f in Path("data").iterdir()} != exp
 save("runs",rows)
 summary=[]
 for mem,sec,profile in [(1536,60,"poor"),(1536,60,"normal"),(448,20,"poor")]:
-    for alg in ("BBR","2.0.17","2.0.18-60a7d0b","2.0.18"):
+    for alg in ("BBR","2.0.17","2.0.18-" + baseline,"2.0.18"):
         rr=[r for r in rows if (r["mem"],r["seconds"],r["profile"],r["version"]) ==
             (str(mem),str(sec),profile,alg)]
         if not rr: continue

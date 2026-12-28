@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+cd /lab
+for seed in 10009 10211 10427; do
+ case $seed in
+ 10009) order="prev new old bbr";;
+ 10211) order="bbr old new prev";;
+ 10427) order="new prev bbr old";;
+ esac
+ for line in poor normal; do
+  for alg in $order; do
+   echo BEGIN $seed $line $alg $(date -u)
+   bash run $line $seed $alg 1536 60
+   grep -E 'halfsec|VIDEO' data/1536-60-$line-$seed-$alg | cut -c1-55
+  done
+ done
+done
+for seed in 10009 10211 10427; do
+ for alg in prev new; do bash run poor $seed $alg 448 20; done
+done

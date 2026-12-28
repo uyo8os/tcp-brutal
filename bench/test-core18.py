@@ -36,9 +36,10 @@ struct proto { bool (*stream_memory_free)(const struct sock *, int); };
 static struct proto tcp_prot,tcpv6_prot;
 static bool deny(const struct sock *sk,int wake) {return false;}
 struct group { unsigned members; };
-struct ca {struct group *group; u32 progress_us;};
+struct ca {struct group *group; u32 progress_us,pressure;};
 """
 cases = """
+static u64 brutal_effective_rate(const struct ca *ca) {return 9000000;}
 static u64 pace(struct sock *sk,struct ca *brutal,u32 loss) {
     const struct sock *tp=sk;
     u32 rtt=200000,base=200000;
@@ -93,7 +94,17 @@ int main(void) {
     ca.group=&g;
     assert(pace(&s,&ca,10)==12000000);
     g.members=1;
+    s.tcp_mstamp=1000;
+    assert(pace(&s,&ca,30)==9000000);
+    assert(pace(&s,&ca,29)==12000000);
+    s.tcp_mstamp=50000;
+    s.snd_nxt=0;s.write_seq=131072;
+    assert(pace(&s,&ca,30)==1000000);
+    s.write_seq++;
+    assert(pace(&s,&ca,30)==8000000);
+    s.write_seq=65536;
     s.lost_out=1;
+    assert(pace(&s,&ca,50)==12000000);
     assert(pace(&s,&ca,10)==12000000);
     s.retrans_out=1;
     s.icsk_retransmits=1;

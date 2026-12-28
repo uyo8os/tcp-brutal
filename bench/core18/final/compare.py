@@ -1,7 +1,10 @@
 """Serve a self-contained local report without a web server."""
 import csv
-from pathlib import Path
 from html import escape
+from pathlib import Path
+
+serial = Path("segments.py").exists()
+baseline = "24f6840" if serial else "60a7d0b"
 
 def records(file):
     with open(file + ".csv") as f:
@@ -9,7 +12,7 @@ def records(file):
 
 raw = records("runs")
 summary = records("summary")
-names = {"BBR":"BBR","2.0.17":"v2.0.17","2.0.18-60a7d0b":"优化前","2.0.18":"本次候选"}
+names = {"BBR":"BBR","2.0.17":"v2.0.17","2.0.18-" + baseline:"优化前","2.0.18":"本次候选"}
 out = ["""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TCP Brutal 2.0.18 · 四组对比</title><style>
@@ -72,4 +75,8 @@ const b=document.createElement('button');b.textContent=key==='median'?'三轮中
 b.onclick=()=>{document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!=='s'+key);
 document.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',el===b))};
 document.querySelector('nav').append(b)}document.querySelector('button').click()</script></html>""")
-Path("index.html").write_text("".join(out))
+html = "".join(out).replace("60a7d0b", baseline)
+if serial:
+    html = html.replace("同时最多两台", "一次一台").replace(
+        '<a href="runs.csv">', '<a href="segments.csv">分段诊断</a>　<a href="runs.csv">')
+Path("index.html").write_text(html)

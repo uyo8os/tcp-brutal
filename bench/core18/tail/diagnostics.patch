@@ -1,0 +1,30 @@
+--- vod.c
++++ vod.c
+@@ -3,0 +4 @@
++#include <poll.h>
+@@ -56 +57,15 @@
+-        if (tx) CHECK(read(s, buf, 1) == 1);
++        long long last = before, gap = 0, head = 0;
++        if (tx) {
++            struct pollfd f = {s, POLLIN, 0};
++            int rc;
++            while ((rc = poll(&f, 1, 250)) == 0) {
++                struct tcp_info info = {0};
++                socklen_t len = sizeof(info);
++                CHECK(!getsockopt(s, IPPROTO_TCP, TCP_INFO, &info, &len));
++                if (info.tcpi_unacked)
++                    printf("TAIL seg=%d elapsed=%lld outstanding=%u sacked=%u lost=%u backoff=%u rto=%u unsent=%u\n",
++                           i, us()-before, info.tcpi_unacked, info.tcpi_sacked,
++                           info.tcpi_lost, info.tcpi_backoff, info.tcpi_rto, info.tcpi_notsent_bytes);
++            }
++            CHECK(rc > 0 && read(s, buf, 1) == 1);
++        }
+@@ -61,0 +77,6 @@
++            if (!tx) {
++                long long now = us();
++                if (!head) head = now - before;
++                else if (now - last > gap) gap = now - last;
++                last = now;
++            }
+@@ -66,0 +88 @@
++            printf("SEG id=%d first=%lld gap=%lld total=%lld\n", i+1, head, gap, times[i]);

@@ -6,6 +6,11 @@ cd /lab
 mkdir guest
 export KERNEL_DIR=$(echo /lib/modules/*/build)
 versions=(old new)
+tail_run=0
+if [ "${COMPARE18:-0}" = tail ]; then
+    tail_run=1
+    COMPARE18=1
+fi
 if [ "${COMPARE18:-0}" = 1 ]; then versions+=(prev); fi
 for version in "${versions[@]}"; do
     (cd "/$version"; make -s -j4)
@@ -14,6 +19,9 @@ done
 sha256sum guest/{new,old}.ko
 cp /new/bench/core18/{init,run,batch,report.py} .
 cp /new/bench/{loss.c,vod.c} .
+if [ "$tail_run" = 1 ]; then
+    patch -p0 < /new/bench/core18/tail/diagnostics.patch
+fi
 patch -p0 < /new/bench/core18/workloads.patch
 mv loss.c flow.c
 for sec in 20 60; do
@@ -41,10 +49,14 @@ cd /lab
 if [ "${COMPARE18:-0}" = 1 ]; then
     sha256sum guest/prev.ko
     cp /new/bench/core18/final/{batch,final.py,compare.py} .
+    if [ "$tail_run" = 1 ]; then
+        cp /new/bench/core18/tail/{batch,segments.py} .
+    fi
     bash batch | tee batches.log
     bash /new/bench/core18/edge.sh
     sha256sum guest/{old,prev,new}.ko kernel image >SHA256SUMS
     python3 final.py
+    if [ "$tail_run" = 1 ]; then python3 segments.py; fi
     python3 compare.py
     exit 0
 fi
