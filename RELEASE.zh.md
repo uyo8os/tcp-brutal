@@ -41,6 +41,14 @@ sudo bash install_dkms.sh rollback --version v2.0.12-beta.1
 sudo bash install_dkms.sh check
 ```
 
+安装后检查：
+
+```
+dkms status
+lsmod | grep brutal
+cat /proc/sys/net/ipv4/tcp_available_congestion_control
+```
+
 升级不会自动降级。回滚必须明确指定较低版本。线上安装先从同一 Release 读取 SHA256 并比对包内容，再检查包名和版本。缺失、重复、错误的校验值都会中止安装。SHA256 能发现文件损坏，不能独立验证发布者身份。离线包可用 `install --local ./dkms.tar.gz --sha256 <可信的64位十六进制摘要>`，省略摘要仅适用于可信本地包。
 
 切换前需确保当前内核头文件可用，停止占用 brutal 的服务，并保留原版本安装包。脚本会先试编译，模块忙时会停止。切换阶段会移除旧版 DKMS 注册并为当前运行内核安装目标版本。DKMS 安装或加载失败后不会自动恢复，请检查构建日志与模块签名，必要时从保留的可信本地包重新安装。多版本并存时脚本会停止，避免误删。
