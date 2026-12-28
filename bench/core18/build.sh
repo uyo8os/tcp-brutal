@@ -5,7 +5,9 @@ mkdir /lab
 cd /lab
 mkdir guest
 export KERNEL_DIR=$(echo /lib/modules/*/build)
-for version in old new; do
+versions=(old new)
+if [ "${COMPARE18:-0}" = 1 ]; then versions+=(prev); fi
+for version in "${versions[@]}"; do
     (cd "/$version"; make -s -j4)
     cp "/$version/brutal.ko" "guest/$version.ko"
 done
@@ -36,6 +38,16 @@ cp /boot/vmlinuz-* /lab/kernel
 chmod +x init
 find . | cpio -o -H newc >/lab/image
 cd /lab
+if [ "${COMPARE18:-0}" = 1 ]; then
+    sha256sum guest/prev.ko
+    cp /new/bench/core18/final/{batch,final.py,compare.py} .
+    bash batch | tee batches.log
+    bash /new/bench/core18/edge.sh
+    sha256sum guest/{old,prev,new}.ko kernel image >SHA256SUMS
+    python3 final.py
+    python3 compare.py
+    exit 0
+fi
 for mem in 448 1536; do bash run poor 10427 old "$mem" 20 & done
 wait
 for mem in 448 1536; do bash run poor 10427 new "$mem" 20 & done

@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+cd /lab
+pair() {
+ echo "BEGIN $* $(date -u)"
+ bash run "$1" "$2" "$5" "$3" "$4" & a=$!
+ bash run "$1" "$2" "$6" "$3" "$4" & b=$!
+ wait "$a" || echo "FAILED $1 $2 $5"
+ wait "$b" || echo "FAILED $1 $2 $6"
+ echo "END $* $(date -u)"
+}
+for seed in 10427 10211 10009; do
+ for line in normal poor; do
+  case $seed in
+   10427) pair $line $seed 1536 60 prev new; pair $line $seed 1536 60 old bbr;;
+   10211) pair $line $seed 1536 60 bbr prev; pair $line $seed 1536 60 new old;;
+   10009) pair $line $seed 1536 60 old prev; pair $line $seed 1536 60 new bbr;;
+  esac
+ done
+done
+for seed in 10427 10211 10009; do pair poor $seed 448 20 new prev; done

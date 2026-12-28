@@ -157,15 +157,20 @@ void brutal_update_rate(struct sock *sk)
     if (brutal->group && !brutal->pressure)
         rate += rate / 2;
     // With a single sender, avoid spending catch-up credit on a train
-    // of new data behind a persistent gap. Bound pacing by two feedback
-    // intervals of sequence space. Never block a native retransmission.
+    // of new data behind a persistent gap. A small SACK train alone
+    // is normal. Under heavier loss start reserving space earlier.
     if (loss && base >= 40000 && tp->sacked_out >= 16 &&
+        (u64)tp->sacked_out * tp->mss_cache >= tp->snd_wnd / (loss >= 30 ? 8 : 4) &&
         (u32)(tp->tcp_mstamp - brutal->progress_us) >= base / 4 &&
         tp->snd_wnd >= 64U * tp->mss_cache && tp->lost_out <= tp->retrans_out &&
         !inet_csk(sk)->icsk_retransmits && inet_csk(sk)->icsk_ca_state != TCP_CA_Loss &&
         (!brutal->group || READ_ONCE(brutal->group->members) == 1))
     {
-        u64 budget = div_u64((u64)tp->snd_wnd * (USEC_PER_SEC / 2), rtt);
+        // Spread a full window over two RTTs, rising smoothly to three
+        // between 3% and 5% loss. Keep the original recovery floor.
+        u32 extra = min(loss, 50U) - min(loss, 30U);
+        u32 horizon = rtt + div_u64((u64)rtt * extra, 40);
+        u64 budget = div_u64((u64)tp->snd_wnd * (USEC_PER_SEC / 2), horizon);
 
         rate = min(rate, max(rate / 3, budget));
     }

@@ -261,9 +261,12 @@ static bool brutal_stream_memory_free(const struct sock *sk, int wake)
     if (READ_ONCE(tp->notsent_lowat))
         return true;
 
-    // About 16 ms of pacing credit. Keep enough for batched writes and
-    // use the same half-limit wake hysteresis as TCP_NOTSENT_LOWAT.
-    limit = clamp_t(unsigned long, READ_ONCE(sk->sk_pacing_rate) >> 6, 256U << 10, 2U << 20);
+    // Allow a busy writer to batch up to 1/8 second, but keep the
+    // 256 KiB floor for small peer windows. Read each input once:
+    // poll() can race with ACK processing. These are local write
+    // thresholds, never a change to the advertised window.
+    limit = clamp_t(unsigned long, READ_ONCE(sk->sk_pacing_rate) >> 3, 256U << 10, 2U << 20);
+    limit = min(limit, max(256U << 10, READ_ONCE(tp->snd_wnd) / 4));
     unsent = READ_ONCE(tp->write_seq) - READ_ONCE(tp->snd_nxt);
     return (s32)unsent <= 0 || unsent < (wake ? limit / 2 : limit);
 }

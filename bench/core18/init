@@ -26,6 +26,7 @@ setup right rx r 2
 cc=brutal
 p=/sys/module/brutal/parameters
 if [ "$alg" = bbr ]; then cc=bbr; else
+ echo MODULE $(sha256sum /$alg.ko)
  insmod /$alg.ko
  echo MASK $(cat $p/features) VERSION $(cat /sys/module/brutal/version)
  test "$(cat $p/features)" = 0
