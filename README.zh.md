@@ -6,7 +6,7 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 
 ## v2.0.20 候选版（未发布）
 
-沿用 v2.0.19 核心和两个独立开关。只影响已使用 Brutal 的连接，运行时切换不需要重启或修改 sysctl。线上安装脚本默认仍获取已发布的正式版。详见[本次实测](bench/core20/recovery/README.zh.md)。
+沿用 v2.0.19 核心和两个独立开关。只影响已使用 Brutal 的连接，运行时切换不需要重启或修改 sysctl。线上安装脚本默认仍获取已发布的正式版。详见[本次实测](bench/core20/final/README.zh.md)。
 
 | 开关 | 默认 | 用途 |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ sudo brutalctl window on        # 启用窗口保护
 sudo brutalctl window off       # 恢复默认
 ```
 
-已有连接在下次超时判断或速率更新时采用相应设置。不调整已经安排的定时器。恢复开关关闭后仍有 v2.0.18 的发送积压限制及少量尾包原生线性重试。动态保护仅在确认大部分数据到达等条件下延长，静默达到 24 秒或超过第 13 次超时就停止延长。详见[机制及限制](bench/core19/dynamic/README.zh.md)。
+已有连接在下次超时判断或速率更新时采用相应设置。不调整已经安排的定时器。恢复开关关闭后仍有 v2.0.18 的发送积压限制及少量尾包原生线性重试。动态保护要求大部分数据已到达，静默达到 24 秒就停止延长。通常最多保护到第 13 次超时。若至少 64 个包已被 SACK 确认，只剩 1 到 3 个已判丢的包，且最近一个重传间隔内收到过对端报文，满足其他条件时可缩短前 6 次重试间隔，并最多保护到第 16 次。对端报文不能证明下行畅通，断网时仍可能多次重试。详见[机制及限制](bench/core19/dynamic/README.zh.md)。
 
 **保存与升级**。running 是当前值，saved by brutalctl 是保存值，unset 表示未显式保存。成功切换会单独写入 /etc/modprobe.d 下的 zz-brutalctl.conf（window）或 zz-brutalctl-recovery.conf（recovery）。正常 modprobe 加载会恢复，直接 insmod 会绕过这些文件。旧版托管文件里的 window 和 recovery 值继续生效。下一次修改 window 时，文件只保存 window_guard。
 

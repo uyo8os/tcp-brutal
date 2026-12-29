@@ -81,6 +81,7 @@ int main(void) {
 #define SKIP(field,value) do { struct sock k=h; k.field=value; brutal_tail_state(&k,TCP_CA_Loss); assert(k.icsk_rto==1200); } while(0)
     SKIP(icsk_retransmits,0);
     SKIP(icsk_retransmits,14);
+    SKIP(icsk_retransmits,17);
     SKIP(sacked_out,1819);
     SKIP(sacked_out,1823);
     SKIP(is_sack_reneg,1);
@@ -130,6 +131,26 @@ int main(void) {
     STAGE(5000,600,600);
     d.sacked_out=0;
     STAGE(5000,600,600);
+    d.packets_out=218;d.sacked_out=215;d.lost_out=3;
+    d.icsk_retransmits=6;
+    STAGE(599,600,200);
+    STAGE(600,600,300);
+    STAGE(3999,600,300);
+    STAGE(4000,600,300);
+    d.icsk_retransmits=14;
+    STAGE(999,1000,500);
+    STAGE(1000,1000,1000);
+    STAGE(12000,2000,2000);
+    d.icsk_retransmits=16;
+    STAGE(999,1000,500);
+    STAGE(23999,4000,4000);
+    STAGE(24000,4000,4000);
+    d.lost_out=2;
+    STAGE(999,1000,1000);
+    STAGE(12000,2000,2000);
+    d.lost_out=3;d.icsk_retransmits=17;
+    STAGE(999,1000,1000);
+    STAGE(12000,2000,2000);
     struct sock t={.sk_state=TCP_ESTABLISHED,.packets_out=3,.bytes_acked=16000,
                    .snd_wnd=64000,.mss_cache=1000,.snd_ssthresh=TCP_INFINITE_SSTHRESH};
     brutal_tail_state(&t,TCP_CA_Loss);

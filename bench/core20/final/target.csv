@@ -1,0 +1,3 @@
+algorithm,feedback_ms,backoff14_ms,offline60_retries,offline_end_rto_us
+new,11375,10167,16,32000000
+v19,13833,12610,16,32000000

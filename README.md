@@ -4,11 +4,11 @@ TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorit
 
 ### v2.0.20 candidate (unreleased)
 
-Based on v2.0.19. Only window and recovery remain. [Test results](bench/core20/recovery/README.zh.md)
+Based on v2.0.19. Only window and recovery remain. [Test results](bench/core20/final/README.zh.md)
 
 SACK head recovery and adaptive backoff protection share one independent switch, **on by default**. Use `sudo brutalctl recovery status`, `sudo brutalctl recovery off` or `sudo brutalctl recovery on` with the matching tool and loaded module. An unset saved value leaves the default on unless overridden. Changes affect future loss decisions on existing connections without rescheduling pending timers. Disabling restores v2.0.18 timeout handling.
 
-When later data has arrived but a gap blocks delivery, the module bounds native retry delays. Only confirmed losses in nearly complete flights qualify for extended protection. It stops extending after 24 seconds of silence or 13 timeouts. Outages can cause more retries. This does not generate redundancy copies or change pacing. [Test results](bench/core19/dynamic/README.zh.md)
+When later data has arrived but a gap blocks delivery, the module bounds native retry delays. Only confirmed losses in nearly complete flights qualify for extended protection. Extension stops after 24 seconds of silence. The usual limit is 13 timeouts. With at least 64 SACKed packets, one to three confirmed losses remaining and inbound traffic within the current RTO, the first six retry delays may be shorter and protection can extend through timeout 16. Outages can cause more retries. This does not generate redundancy copies or change pacing. [Test results](bench/core19/dynamic/README.zh.md)
 
 ### v2.0.18
 

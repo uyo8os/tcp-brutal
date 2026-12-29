@@ -378,10 +378,11 @@ static void brutal_sack_timeout(struct sock *sk)
     struct inet_connection_sock *icsk = inet_csk(sk);
     const struct tcp_sock *tp = tcp_sk(sk);
     const struct brutal *ca = inet_csk_ca(sk);
-    u32 base, holes;
+    u32 base, holes, quiet;
+    bool recent;
 
     if (icsk->icsk_ca_state != TCP_CA_Loss || !icsk->icsk_retransmits ||
-        icsk->icsk_retransmits > 13 || !icsk->icsk_backoff ||
+        icsk->icsk_retransmits > 16 || !icsk->icsk_backoff ||
         sk->sk_state != TCP_ESTABLISHED || !tp->snd_wnd ||
         tp->write_seq - tp->snd_nxt >= tp->mss_cache || tp->is_sack_reneg ||
         tp->sacked_out < 16 || tp->packets_out <= tp->sacked_out ||
@@ -397,14 +398,29 @@ static void brutal_sack_timeout(struct sock *sk)
         return;
 
     base = max_t(u32, __tcp_set_rto(tp), tcp_rto_min(sk));
+    // A stale SACK map can survive a complete outage. Require inbound
+    // traffic within the current RTO for either extra concession; after
+    // a silent interval use the original backoff limits.
+    quiet = tcp_jiffies32 - tp->rcv_tstamp;
+    recent = quiet < icsk->icsk_rto;
+
+    // A few confirmed holes in an almost complete flight should not
+    // pay twice the estimated RTO on every early retry. Linux doubles
+    // after this callback. Keep its socket minimum and retry counters.
+    if (holes <= 3 && tp->sacked_out >= 64 && tp->lost_out == holes &&
+        recent && quiet < 4U * HZ && icsk->icsk_retransmits <= 6)
+        base = max_t(u32, (base + 1) / 2, tcp_rto_min(sk));
+
     if (icsk->icsk_retransmits > 6)
     {
         // Old SACKs do not prove that the peer is still reachable.
         // Only extend a nearly complete flight with confirmed losses.
-        u32 quiet = tcp_jiffies32 - tp->rcv_tstamp;
         u32 floor;
 
-        if (tp->sacked_out < 64 || holes > tp->packets_out / 16 ||
+        // Extend only a nearly drained head. Keep the old upper bound
+        // for larger bursts and the same silence deadline for all flows.
+        if ((icsk->icsk_retransmits > 13 && (holes > 3 || !recent)) ||
+            tp->sacked_out < 64 || holes > tp->packets_out / 16 ||
             tp->lost_out != holes || quiet >= 24U * HZ)
             return;
 
