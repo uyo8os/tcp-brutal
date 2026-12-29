@@ -12,7 +12,7 @@
 
 #define BRUTAL_VERSION_MAJOR 2
 #define BRUTAL_VERSION_MINOR 0
-#define BRUTAL_VERSION_PATCH 19
+#define BRUTAL_VERSION_PATCH 20
 #define BRUTAL_VERSION ((BRUTAL_VERSION_MAJOR << 16) | (BRUTAL_VERSION_MINOR << 8) | BRUTAL_VERSION_PATCH)
 
 #define TCP_BRUTAL_PARAMS 23301  // setsockopt/getsockopt: struct brutal_params
@@ -68,8 +68,6 @@ struct brutal
     u64 resv_bytes;      // 0: no outstanding reservation
     u64 resv_bytes_sent; // tp->bytes_sent when reserved
 
-    struct repair *watch; // owned by the periodic scanner
-    u8 replaying;
     u8 pressure; // percentage of reduction from configured rate
     u8 burst;    // capped at 128 segments
     u8 tail_flags;
@@ -91,11 +89,6 @@ struct brutal_params
 } __packed;
 
 #define BRUTAL_PARAMS_V1_SIZE offsetof(struct brutal_params, group_id)
-
-bool brutal_head_blocked(const struct brutal *ca, const struct tcp_sock *tp);
-extern bool window_guard;
-int brutal_repair_init(void);
-void brutal_repair_exit(void);
 
 // brutal_cc.c: the congestion control
 extern struct tcp_congestion_ops tcp_brutal_ops;

@@ -7,8 +7,14 @@ static bool sack_recovery = true;
 module_param(sack_recovery, bool, 0644);
 MODULE_PARM_DESC(sack_recovery, "Bound SACK head retransmission backoff including extended recovery");
 
-bool window_guard;
-module_param(window_guard, bool, 0444);
+// Allow old modprobe.d settings without running any repair machinery.
+static bool legacy_redundancy, legacy_confirm, legacy_audit;
+module_param_named(redundancy, legacy_redundancy, bool, 0);
+module_param_named(confirm_rto, legacy_confirm, bool, 0);
+module_param_named(audit, legacy_audit, bool, 0);
+
+static bool window_guard;
+module_param(window_guard, bool, 0644);
 MODULE_PARM_DESC(window_guard, "Adaptive receive-window pacing for single-flow loss recovery (experimental)");
 
 #define MIN_PKT_INFO_SAMPLES 50
@@ -155,7 +161,7 @@ void brutal_update_rate(struct sock *sk)
     // previous burst. Allow a grouped sender to catch up after a timer
     // wakeup, but only while RTT remains near the floor. Reservations
     // still use the original group budget, including retransmitted bytes.
-    // Match pacing with repair on and off. A SACK gap alone cannot
+    // A SACK gap alone cannot
     // distinguish a lost head from a slow receiver. Let the window
     // guard below act only when sequence space is actually scarce.
     if (brutal->group && !brutal->pressure)
@@ -534,13 +540,7 @@ static int __init brutal_register(void)
     ret = brutal_rules_init();
     if (ret)
         return ret;
-    ret = brutal_repair_init();
-    if (!ret)
-    {
-        ret = tcp_register_congestion_control(&tcp_brutal_ops);
-        if (ret)
-            brutal_repair_exit();
-    }
+    ret = tcp_register_congestion_control(&tcp_brutal_ops);
     if (ret)
         brutal_rules_exit();
     return ret;
@@ -549,7 +549,6 @@ static int __init brutal_register(void)
 static void __exit brutal_unregister(void)
 {
     tcp_unregister_congestion_control(&tcp_brutal_ops);
-    brutal_repair_exit();
     brutal_rules_exit();
 }
 

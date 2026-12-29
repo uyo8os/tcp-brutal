@@ -4,113 +4,30 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 
 [安装和地址规则](#快速开始) · [开关速查](#brutalctl-开关速查) · [升级与回滚](RELEASE.zh.md) · [English](README.md)
 
-## v2.0.19 默认行为
+## v2.0.20 候选版（未发布）
 
-**SACK 队首恢复和动态退避保护共用一个独立开关 `recovery`，默认开启。** 新装或从旧版本升级时，未保存过该项就使用默认值。工具和已加载的模块都需要支持 v2.0.19。
+沿用 v2.0.19 核心和两个独立开关。只影响已使用 Brutal 的连接，运行时切换不需要重启或修改 sysctl。线上安装脚本默认仍获取已发布的正式版。详见[本次实测](bench/core20/recovery/README.zh.md)。
 
-```bash
-sudo brutalctl recovery status  # 只查这一项
-sudo brutalctl recovery off     # 关闭两项保护，恢复 v2.0.18 的超时处理
-sudo brutalctl recovery on      # 重新开启并保存
-```
-
-- **SACK 队首恢复**。客户端已收到大量后续数据，但前面缺包时，应用仍要等缺口补齐。满足条件时，Brutal 限制原生重传等待时间的增长，减少视频分段长时间卡住的机会。
-- **动态退避保护**。连续重传仍丢失时，只有绝大多数数据已到达、剩余缺口已判丢等条件满足，才会延长保护。随着对端静默时间增加逐步拉长间隔，静默达到 24 秒或超过第 13 次超时便不再延长。
-
-建议在连续丢包、视频分段长时间等待时保留默认值。断网时可能增加原生重试，若线路实测卡顿或重传增加，可以单独关闭对比。它不发送冗余副本，不改变发送速率算法，不能保证提速。`copies` 为零不代表保护未开启。详见[受控试验与适用范围](bench/core19/dynamic/README.zh.md)。
-
-切换从已有连接下一次进入丢失状态判断时生效，已安排的重传不会立即改期。关闭后仍保留 v2.0.18 的发送积压控制和 1–3 个未确认包时的[尾包保护](bench/core18/STABLE.zh.md)。
-
-## brutalctl 开关速查
-
-先运行 `sudo brutalctl status`，看第一行的**已加载模块版本**。以下命令在服务器上执行，已是 root 时可省略 sudo。
-
-| 版本 | 执行 `confirm on` | 执行 `redundancy off` |
+| 开关 | 默认 | 用途 |
 | --- | --- | --- |
-| v2.0.16 | 同时开启冗余 | 同时关闭双重确认 |
-| v2.0.17 起 | 只开启双重确认 | 只关闭冗余 |
-
-**v2.0.16 无法单开双重确认。** 独立控制需要工具和已加载模块都升级到 v2.0.17 或更新版本。升级保留原来的值，之前两个都开，升级后仍会两个都开。若 DKMS 已更新但第一行仍显示旧版本，请安排维护重启，不要强制卸载正在使用的模块。
-
-### 开启、关闭、查看
-
-v2.0.19 新装仅开启 recovery，window、redundancy、confirm 默认关闭。开关影响本机已使用 Brutal 的新旧连接，不会自动把 BBR 或其他 TCP 连接改成 Brutal。切换无需断开连接、重启服务或修改 sysctl。
-
-| 功能 | 开启 | 关闭 | 查看 |
-| --- | --- | --- | --- |
-| 队首恢复与动态退避保护（v2.0.19 起） | `brutalctl recovery on` | `brutalctl recovery off` | `brutalctl recovery status` |
-| 自适应接收窗口保护 | `brutalctl window on` | `brutalctl window off` | `brutalctl window status` |
-| 选择性冗余重发 | `brutalctl redundancy on` | `brutalctl redundancy off` | `brutalctl redundancy status` |
-| 双重确认恢复 | `brutalctl confirm on` | `brutalctl confirm off` | `brutalctl confirm status` |
-
-**只开双重确认**（v2.0.17 起）。从任意初始状态执行以下命令。
+| recovery | 开 | 同时控制 SACK 队首恢复和动态退避保护。大量后续数据已到达、少数缺口反复超时时，限制重传等待时间的增长。连续丢包时可保留默认设置，完全断网时可能增加重试。 |
+| window | 关 | 自适应接收窗口保护。高延迟、接收窗口受限时可试开，观察单流吞吐和视频缓冲时间。仅调整新数据发送节奏，不能扩大接收缓冲。 |
 
 ```bash
-sudo brutalctl recovery off  # v2.0.19 之前跳过此行
-sudo brutalctl window off
-sudo brutalctl redundancy off
-sudo brutalctl confirm on
-sudo brutalctl status
+sudo brutalctl status           # 查看已加载模块版本和两项状态
+sudo brutalctl recovery status  # 只查恢复
+sudo brutalctl recovery off     # 关闭队首恢复和动态退避保护
+sudo brutalctl recovery on      # 恢复默认
+sudo brutalctl window status    # 只查窗口
+sudo brutalctl window on        # 启用窗口保护
+sudo brutalctl window off       # 恢复默认
 ```
 
-v2.0.19 应看到如下状态，旧版没有 recovery 行。此时允许通过双重确认的超时恢复补发，普通冗余保持关闭。
+已有连接在下次超时判断或速率更新时采用相应设置。不调整已经安排的定时器。恢复开关关闭后仍有 v2.0.18 的发送积压限制及少量尾包原生线性重试。动态保护仅在确认大部分数据到达等条件下延长，静默达到 24 秒或超过第 13 次超时就停止延长。详见[机制及限制](bench/core19/dynamic/README.zh.md)。
 
-```text
-Feature        running    saved by brutalctl
-window         off        off
-redundancy     off        off
-confirm        on         on
-recovery       off        off
-```
+**保存与升级**。running 是当前值，saved by brutalctl 是保存值，unset 表示未显式保存。成功切换会单独写入 /etc/modprobe.d 下的 zz-brutalctl.conf（window）或 zz-brutalctl-recovery.conf（recovery）。正常 modprobe 加载会恢复，直接 insmod 会绕过这些文件。旧版托管文件里的 window 和 recovery 值继续生效。下一次修改 window 时，文件只保存 window_guard。
 
-**关闭所有额外补发，保留窗口保护现状**。
-
-```bash
-sudo brutalctl confirm off
-sudo brutalctl redundancy off
-sudo brutalctl status
-```
-
-**全部关闭**。
-
-```bash
-sudo brutalctl recovery off  # v2.0.19 之前跳过此行
-sudo brutalctl confirm off
-sudo brutalctl redundancy off
-sudo brutalctl window off
-sudo brutalctl status
-```
-
-### 哪些情况值得开启
-
-| 现象 | 建议 | 如何判断 |
-| --- | --- | --- |
-| 单线程慢、视频分段加载卡顿，尤其是高延迟且接收窗口受限 | 先关`redundancy` 和 `confirm` ，再执行 `brutalctl window on` | 它在后续速率更新时调整发送节奏，无法扩大客户端缓冲。对比同一视频的缓冲时间和单流速度。 |
-| IPv4 队首数据反复重传仍丢失，线路有带宽余量 | 先单独试 `brutalctl redundancy on` | 只保护符合条件的重传。若额外流量增加但卡顿没改善，关闭它。 |
-| 连续重传超时，历史 RACK 重排记录仍阻碍恢复 | 试上面的「只开双重确认」 | 只有两次检查都满足条件才允许超时补发。当前重排或重复确认仍可能阻止补发。 |
-| 线路稳定、排队严重、带宽已满或高并发 | 先保持`redundancy` 和 `confirm` 关闭 | 一次只改一个变量，避免额外流量加重排队。 |
-
-### 怎么知道是否生效
-
-1. **看开关**。运行 `sudo brutalctl status`。`running` 是现在的状态，`saved by brutalctl` 是工具保存的值。`unset` 表示未保存，`unrecognized` 表示文件无法识别，工具会拒绝覆盖。
-2. **看连接**。`Module references 0` 表示采样时模块引用数为零。保持客户端持续下载，同时在入口执行 `sudo ss -tin`，对照客户端 IP 和入口端口，看对应连接的拥塞控制算法是否为 `brutal`。若始终是 `bbr` 或 `cubic`，检查应用的套接字设置或下方的地址规则。引用数不等于用户数。
-3. **看恢复事件**。下载前后各执行一次 `sudo brutalctl stats`，比较增量。开关为 on 只表示允许触发。没有匹配的 IPv4 重传、只开窗口保护或当前没有流量时，恢复统计可以全为 0。
-
-| 字段 | 含义 |
-| --- | --- |
-| `pending` | 当前正在跟踪的连接数，`redundancy` 和 `confirm` 都关闭时清空 |
-| `head_retries` / `candidates` | 跟踪逻辑观察到的原生队首重传 / 纳入保护的候选 |
-| `copies` / `head_copies` | 实际补发 / 其中的队首补发 |
-| `emergencies` / `rescues` | 紧急补发 / 超时补发。后者包含多种超时路径，不能单独证明双重确认成功 |
-| `probes` / `stalls` | 发出的探测 / 检测到的停顿 |
-| `head_dsacks` / `retreats` | 关联的重复确认信号 / 退让次数 |
-| `rack_skips` / `watch_skips` | 因 RACK 保护跳过 / 未能建立跟踪 |
-
-除 `pending` 外，以上计数从模块加载起累计，切换不会清零。实际补发不保证客户端更早收到数据，DSACK 也不能直接换算为晚到率。
-
-### 重启和升级后怎么检查
-
-`running` 是当前状态，`saved by brutalctl` 是保存值。`on unset` 表示当前已开启、未显式保存。切换 recovery 只写入 `/etc/modprobe.d/zz-brutalctl-recovery.conf`。切换其余三项时将这三项一起保存到 `/etc/modprobe.d/zz-brutalctl.conf`，无需另执行保存命令。正常通过 modprobe 加载时恢复，DKMS 升级保留文件。重启后再运行 `sudo brutalctl status` 对比两列。若不一致，检查其他手写的 `options brutal` 行是否冲突，以及是否绕过 modprobe 使用了 insmod。此文件只保存开关，不保存路由或限速规则。
+已移除选择性冗余、双重确认、相关统计和旧命令 redundancy、confirm、stats。旧文件中的 redundancy 和 confirm_rto 参数不会启动补发。请配套使用同一构建的工具和模块。三个候选版本号均为 2.0.20，本版的 status 只列出 window 和 recovery。
 
 ## 快速开始
 
@@ -385,7 +302,7 @@ make -C tools       # 编译 brutalctl
 
 ## 项目与历史测试
 
-[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) 基于 TCP Brutal 2.0.2 开发，处于实验阶段。详见 [2.0.4 弱网测试](bench/WAN.zh.md)和 [2.0.3 基线](bench/README.md)。IPv4 选择性重发处于实验阶段，默认关闭。在线安装默认使用正式版并校验 SHA256。Beta 需要明确指定版本，详见[手动发布、升级和回滚](RELEASE.zh.md)。
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) 基于 TCP Brutal 2.0.2 开发，处于实验阶段。详见 [2.0.4 弱网测试](bench/WAN.zh.md)和 [2.0.3 基线](bench/README.md)。在线安装默认使用正式版并校验 SHA256。Beta 需要明确指定版本，详见[手动发布、升级和回滚](RELEASE.zh.md)。
 
 **English: [README.md](README.md)**
 

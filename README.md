@@ -2,7 +2,9 @@
 
 TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorithm ported to TCP, as a Linux kernel module. Information about Brutal itself can be found in the [Hysteria documentation](https://hysteria.network/docs/advanced/Full-Server-Config/#bandwidth-behavior-explained).
 
-### v2.0.19
+### v2.0.20 candidate (unreleased)
+
+Based on v2.0.19. Only window and recovery remain. [Test results](bench/core20/recovery/README.zh.md)
 
 SACK head recovery and adaptive backoff protection share one independent switch, **on by default**. Use `sudo brutalctl recovery status`, `sudo brutalctl recovery off` or `sudo brutalctl recovery on` with the matching tool and loaded module. An unset saved value leaves the default on unless overridden. Changes affect future loss decisions on existing connections without rescheduling pending timers. Disabling restores v2.0.18 timeout handling.
 
@@ -32,7 +34,7 @@ The core limits unsent data and paces persistent SACK gaps even with all three o
 
 [v2.0.5 high-BDP experiments](bench/loss/summary.md) · [Method and limitations (Chinese)](bench/LOSS.zh.md)
 
-[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) is an experimental fork of TCP Brutal 2.0.2. See the [2.0.4 experiments](bench/WAN.md) and [2.0.3 baseline](bench/README.md). IPv4 retransmission protection is experimental and off by default. Online installs verify the SHA256 checksum from the fork release. Use `upgrade --version v2.0.12` or `rollback --version v2.0.12-beta.1` with the installer. Beta releases require an explicit version. See the [release guide (Chinese)](RELEASE.zh.md).
+[uyo8os/tcp-brutal](https://github.com/uyo8os/tcp-brutal) is an experimental fork of TCP Brutal 2.0.2. See the [2.0.4 experiments](bench/WAN.md) and [2.0.3 baseline](bench/README.md). Online installs verify the SHA256 checksum from the fork release. Use `upgrade --version v2.0.12` or `rollback --version v2.0.12-beta.1` with the installer. Beta releases require an explicit version. See the [release guide (Chinese)](RELEASE.zh.md).
 
 **中文文档：[README.zh.md](README.zh.md)**
 
@@ -106,22 +108,16 @@ python client.py -p 1234 example.com 50
 
 The example speaks to the module directly and works without a rule. **With a rule for the client's address in place, the rule's rate wins.**
 
-## Live controls (v2.0.17+)
+## Live controls
 
-Window, redundancy and confirm default to off. Recovery defaults to on since v2.0.19. Check the loaded version with `sudo brutalctl status`. Both the tool and loaded module must support live controls. If an older module is still in use after DKMS installation, schedule a reboot. Once upgraded, switches apply to existing and new Brutal connections on the host without a reload or sysctl changes.
+Use `sudo brutalctl status` to check the loaded module, running values and saved settings. An unset saved value means no explicit setting. Use matching tool and module builds.
 
-| Feature | Enable | Disable | When to try it |
-| --- | --- | --- | --- |
-| SACK recovery and adaptive backoff | `sudo brutalctl recovery on` | `sudo brutalctl recovery off` | Repeated losses blocking video segment delivery. |
-| Adaptive receive-window protection | `sudo brutalctl window on` | `sudo brutalctl window off` | Try first for window-limited high-RTT single flows or video stalls. Adjusts pacing on subsequent rate updates. |
-| Selective redundancy | `sudo brutalctl redundancy on` | `sudo brutalctl redundancy off` | Repeated loss of native IPv4 head retransmissions with spare bandwidth. Leave off on congested or busy hosts unless measured benefits justify extra traffic. |
-| Double confirmation | `sudo brutalctl confirm on` | `sudo brutalctl confirm off` | Repeated timeouts with historical RACK reordering. Requires two checks before allowing an extra recovery attempt. |
+| Control | Default | Commands |
+| --- | --- | --- |
+| SACK head recovery and adaptive backoff | on | `sudo brutalctl recovery on`, `sudo brutalctl recovery off`, `sudo brutalctl recovery status` |
+| Adaptive receive-window pacing | off | `sudo brutalctl window on`, `sudo brutalctl window off`, `sudo brutalctl window status` |
 
-All switches are independent starting with v2.0.17 (tool and module). Upgrades retain saved values. With confirm alone, only a twice-confirmed timeout rescue under historical RACK reordering is eligible. Disable `redundancy` and `confirm` to stop all extra sends and clear shared tracking.
-
-Use `sudo brutalctl status` for the loaded version, reference count, running and saved settings and statistics. Use `sudo brutalctl confirm status` for one switch (also window, redundancy or recovery). Recovery saves separately to `/etc/modprobe.d/zz-brutalctl-recovery.conf`. The other three settings are saved together to `/etc/modprobe.d/zz-brutalctl.conf` across DKMS upgrades and normal modprobe loads. Direct insmod bypasses these files. The saved column covers only these files. Check other module options for conflicts. An unset file has no saved settings. Unrecognized files are protected against overwrite.
-
-`sudo brutalctl stats` reports current tracked sockets (pending) and cumulative counters since module load. Compare head_retries, candidates, copies, timeout sends (rescues) and associated head_dsacks against client stalls. These counters cannot establish earlier delivery. Disable `redundancy` and `confirm` if extra traffic gives no improvement.
+Changes apply independently on subsequent loss decisions or pacing updates. Try window protection for high-RTT single flows with constrained receiver windows. The tool preserves window and recovery across modprobe loads using zz-brutalctl.conf and zz-brutalctl-recovery.conf under /etc/modprobe.d. Changing window migrates the legacy file to window_guard alone. Legacy redundancy and confirm_rto options are ignored. The redundancy, confirm and stats commands have been removed.
 
 ## How it works
 
