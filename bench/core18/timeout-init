@@ -1,0 +1,18 @@
+tc qdisc replace dev right root netem delay 50ms
+tc qdisc replace dev left root netem delay 50ms
+$ipf netns exec s /tail brutal &
+a=$!
+sleep 0.25
+$ipf netns exec r /tail recv &
+b=$!
+until test -f /tmp/ready; do sleep 0.01; done
+tc qdisc del dev right root
+tc qdisc add dev right root netem loss 100%
+touch /tmp/go
+until test -f /tmp/reopen; do sleep 0.01; done
+tc -s qdisc show dev right | head -2
+tc qdisc replace dev right root netem delay 50ms
+wait $b
+wait $a
+echo COMPLETE
+poweroff -f

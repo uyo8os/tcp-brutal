@@ -2,6 +2,10 @@
 
 TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorithm ported to TCP, as a Linux kernel module. Information about Brutal itself can be found in the [Hysteria documentation](https://hysteria.network/docs/advanced/Full-Server-Config/#bandwidth-behavior-explained).
 
+### v2.0.18
+
+The core limits unsent data and paces persistent SACK gaps even with all three optional features off. The stable release keeps beta.1 pacing and temporarily enables Linux bounded linear retries on established, drained flows entering loss recovery with 1–3 packets outstanding, a nonzero receive window and at least 16 MSS acknowledged. Explicit TCP_THIN_LINEAR_TIMEOUTS settings made while using Brutal take precedence. This may increase early retries during an outage. Larger SACK backlogs can still trigger exponential backoff. No sysctl changes are required. [Test results (Chinese)](bench/core18/STABLE.zh.md)
+
 [v2.0.14 recovery experiments](bench/GUARD.zh.md)
 
 [v2.0.13 experimental recovery results](bench/urgent/summary.md) · [Analysis and limits (Chinese)](bench/URGENT.zh.md)

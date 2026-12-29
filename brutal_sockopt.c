@@ -203,10 +203,37 @@ static int brutal_get_version(char __user *optval, int __user *optlen)
     return 0;
 }
 
+// Honour an explicit TCP_THIN_LINEAR_TIMEOUTS choice for the rest of
+// this Brutal attachment. Serialize ownership changes with loss recovery.
+static int brutal_set_thin(struct sock *sk, sockptr_t optval, unsigned int optlen)
+{
+    int value;
+
+    if (optlen < sizeof(value))
+        return -EINVAL;
+    if (copy_from_sockptr(&value, optval, sizeof(value)))
+        return -EFAULT;
+    if (value != 0 && value != 1)
+        return -EINVAL;
+    lock_sock(sk);
+    if (inet_csk(sk)->icsk_ca_ops == &tcp_brutal_ops)
+    {
+        struct brutal *ca = inet_csk_ca(sk);
+
+        ca->tail_flags &= ~BRUTAL_TAIL_LINEAR;
+        ca->tail_flags |= BRUTAL_TAIL_APP;
+    }
+    tcp_sk(sk)->thin_lto = value;
+    release_sock(sk);
+    return 0;
+}
+
 static int brutal_tcp_setsockopt(struct sock *sk, int level, int optname, sockptr_t optval, unsigned int optlen)
 {
     if (level == IPPROTO_TCP && optname == TCP_BRUTAL_PARAMS)
         return brutal_set_params(sk, optval, optlen);
+    else if (level == IPPROTO_TCP && optname == TCP_THIN_LINEAR_TIMEOUTS)
+        return brutal_set_thin(sk, optval, optlen);
     else
         return tcp_prot.setsockopt(sk, level, optname, optval, optlen);
 }
@@ -226,6 +253,8 @@ static int brutal_tcpv6_setsockopt(struct sock *sk, int level, int optname, sock
 {
     if (level == IPPROTO_TCP && optname == TCP_BRUTAL_PARAMS)
         return brutal_set_params(sk, optval, optlen);
+    else if (level == IPPROTO_TCP && optname == TCP_THIN_LINEAR_TIMEOUTS)
+        return brutal_set_thin(sk, optval, optlen);
     else
         return tcpv6_prot.setsockopt(sk, level, optname, optval, optlen);
 }

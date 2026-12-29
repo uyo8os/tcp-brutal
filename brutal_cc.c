@@ -358,8 +358,44 @@ static void brutal_init(struct sock *sk)
     cmpxchg(&sk->sk_pacing_status, SK_PACING_NONE, SK_PACING_NEEDED);
 }
 
+// Called under the socket lock. Only borrow Linux's bounded linear retry
+// policy for a drained, previously active connection. Never arm a timer,
+// change the retransmit counter or send a packet from this callback.
+static void brutal_tail_state(struct sock *sk, u8 state)
+{
+    struct tcp_sock *tp = tcp_sk(sk);
+    struct brutal *ca = inet_csk_ca(sk);
+
+    if (state == TCP_CA_Loss && sk->sk_state == TCP_ESTABLISHED &&
+        tp->packets_out && tp->packets_out < 4 && tp->write_seq == tp->snd_nxt &&
+        tp->bytes_acked >= 16ULL * tp->mss_cache && tp->snd_wnd &&
+        !(ca->tail_flags & BRUTAL_TAIL_APP))
+    {
+        if (!tp->thin_lto)
+        {
+            tp->thin_lto = 1;
+            ca->tail_flags |= BRUTAL_TAIL_LINEAR;
+        }
+        // Linux excludes initial slow start from tcp_stream_is_thin().
+        // Brutal normally retains the infinite threshold indefinitely.
+        if (tp->snd_ssthresh == TCP_INFINITE_SSTHRESH)
+        {
+            tp->snd_ssthresh = MIN_CWND;
+            ca->tail_flags |= BRUTAL_TAIL_THRESHOLD;
+        }
+        return;
+    }
+
+    if (ca->tail_flags & BRUTAL_TAIL_LINEAR)
+        tp->thin_lto = 0;
+    if ((ca->tail_flags & BRUTAL_TAIL_THRESHOLD) && tp->snd_ssthresh == MIN_CWND)
+        tp->snd_ssthresh = TCP_INFINITE_SSTHRESH;
+    ca->tail_flags &= BRUTAL_TAIL_APP;
+}
+
 static void brutal_release(struct sock *sk)
 {
+    brutal_tail_state(sk, TCP_CA_Open);
     brutal_group_leave(inet_csk_ca(sk));
     brutal_sockopt_uninstall(sk);
 }
@@ -420,6 +456,7 @@ struct tcp_congestion_ops tcp_brutal_ops = {
     .owner = THIS_MODULE,
     .init = brutal_init,
     .release = brutal_release,
+    .set_state = brutal_tail_state,
     .cong_control = brutal_main,
     .undo_cwnd = brutal_undo_cwnd,
     .ssthresh = brutal_ssthresh,

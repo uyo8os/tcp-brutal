@@ -71,12 +71,17 @@ struct brutal
     struct repair *watch; // owned by the periodic scanner
     u8 replaying;
     u8 pressure; // percentage of reduction from configured rate
-    u16 burst;   // temporary recovery allowance in segments
+    u8 burst;    // capped at 128 segments
+    u8 tail_flags;
     u32 epoch;
     u32 last_una;
     u32 progress_us;
     struct brutal_pkt_info slots[PKT_INFO_SLOTS];
 };
+
+#define BRUTAL_TAIL_APP 1
+#define BRUTAL_TAIL_LINEAR 2
+#define BRUTAL_TAIL_THRESHOLD 4
 
 struct brutal_params
 {

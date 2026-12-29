@@ -8,6 +8,9 @@ sock = (root / 'brutal_sockopt.c').read_text()
 cc = (root / 'brutal_cc.c').read_text()
 callback = sock[sock.index('static bool brutal_stream_memory_free'):sock.index('// Prepare the proto tables')]
 pacing = cc[cc.index('    // With a single sender'):cc.index('    // Spread the last fraction')]
+tail = cc[cc.index('static void brutal_tail_state'):cc.index('static void brutal_release')]
+flags = '\n'.join(x for x in (root / 'brutal.h').read_text().splitlines()
+                  if x.startswith('#define BRUTAL_TAIL_'))
 stub = """
 #include <assert.h>
 #include <stdbool.h>
@@ -26,7 +29,15 @@ typedef uint64_t u64;
 #define clamp_t(t,a,b,c) min(max((t)(a),(b)),(c))
 #define USEC_PER_SEC 1000000U
 #define div_u64(a,b) ((a)/(b))
+typedef uint8_t u8;
+#define TCP_ESTABLISHED 1
+#define TCP_INFINITE_SSTHRESH 0x7fffffff
+#define MIN_CWND 4
+#define inet_csk_ca(sk) (&(sk)->ca)
+struct brutal { u8 tail_flags; };
 struct sock {
+    struct brutal ca;
+    u32 sk_state,packets_out,bytes_acked,thin_lto,snd_ssthresh;
     unsigned long sk_pacing_rate;
     u32 sk_family,notsent_lowat,write_seq,snd_nxt,sacked_out,tcp_mstamp,
         snd_wnd,mss_cache,lost_out,retrans_out,icsk_retransmits,icsk_ca_state;
@@ -48,6 +59,26 @@ static u64 pace(struct sock *sk,struct ca *brutal,u32 loss) {
     return rate;
 }
 int main(void) {
+    struct sock t={.sk_state=TCP_ESTABLISHED,.packets_out=3,.bytes_acked=16000,
+                   .snd_wnd=64000,.mss_cache=1000,.snd_ssthresh=TCP_INFINITE_SSTHRESH};
+    brutal_tail_state(&t,TCP_CA_Loss);
+    brutal_tail_state(&t,TCP_CA_Loss);
+    assert(t.thin_lto && t.snd_ssthresh==MIN_CWND);
+    brutal_tail_state(&t,0);
+    assert(!t.thin_lto && !t.ca.tail_flags && t.snd_ssthresh==TCP_INFINITE_SSTHRESH);
+    t.packets_out=4;
+    brutal_tail_state(&t,TCP_CA_Loss);
+    assert(!t.thin_lto);
+    t.packets_out=1;t.write_seq=1;
+    brutal_tail_state(&t,TCP_CA_Loss);
+    assert(!t.thin_lto);
+    t.write_seq=0;t.thin_lto=1;
+    brutal_tail_state(&t,TCP_CA_Loss);
+    brutal_tail_state(&t,0);
+    assert(t.thin_lto);
+    t.thin_lto=0;t.ca.tail_flags=BRUTAL_TAIL_APP;
+    brutal_tail_state(&t,TCP_CA_Loss);
+    assert(!t.thin_lto);
     struct sock s={.sk_pacing_rate=12500000,.write_seq=262144};
     assert(!brutal_stream_memory_free(&s,0));
     s.write_seq--;
@@ -122,6 +153,6 @@ int main(void) {
 with TemporaryDirectory() as tmp:
     exe = Path(tmp) / 'core'
     subprocess.run(['cc','-x','c','-std=c11','-Wall','-Werror','-o',exe,'-'],
-                   input=stub+callback+cases,text=True,check=True)
+                   input=stub+flags+'\n'+tail+callback+cases,text=True,check=True)
     subprocess.run([exe],check=True)
 print('core backpressure and recovery pacing OK')
