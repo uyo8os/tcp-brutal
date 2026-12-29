@@ -3,6 +3,10 @@
 #include <linux/math64.h>
 #include "brutal.h"
 
+static bool sack_recovery = true;
+module_param(sack_recovery, bool, 0644);
+MODULE_PARM_DESC(sack_recovery, "Bound SACK head retransmission backoff including extended recovery");
+
 bool window_guard;
 module_param(window_guard, bool, 0444);
 MODULE_PARM_DESC(window_guard, "Adaptive receive-window pacing for single-flow loss recovery (experimental)");
@@ -358,13 +362,65 @@ static void brutal_init(struct sock *sk)
     cmpxchg(&sk->sk_pacing_status, SK_PACING_NONE, SK_PACING_NEEDED);
 }
 
-// Called under the socket lock. Only borrow Linux's bounded linear retry
-// policy for a drained, previously active connection. Never arm a timer,
-// change the retransmit counter or send a packet from this callback.
+// A sub-MSS remainder can be held by Nagle until the missing ACK.
+// Linux counts SACKed packets in packets_out, so its thin-stream path
+// misses a drained response blocked on just a few sequence holes.
+// On repeated RTO only, limit the input to Linux's *next* doubling.
+// Never rearm timers, touch RACK, roll back counters or send data here.
+static void brutal_sack_timeout(struct sock *sk)
+{
+    struct inet_connection_sock *icsk = inet_csk(sk);
+    const struct tcp_sock *tp = tcp_sk(sk);
+    const struct brutal *ca = inet_csk_ca(sk);
+    u32 base, holes;
+
+    if (icsk->icsk_ca_state != TCP_CA_Loss || !icsk->icsk_retransmits ||
+        icsk->icsk_retransmits > 13 || !icsk->icsk_backoff ||
+        sk->sk_state != TCP_ESTABLISHED || !tp->snd_wnd ||
+        tp->write_seq - tp->snd_nxt >= tp->mss_cache || tp->is_sack_reneg ||
+        tp->sacked_out < 16 || tp->packets_out <= tp->sacked_out ||
+        !tp->lost_out ||
+        !tp->srtt_us || tp->bytes_acked < 16ULL * tp->mss_cache ||
+        (ca->tail_flags & BRUTAL_TAIL_APP))
+        return;
+
+    // A burst can leave more than three holes. Only extend coverage
+    // when Linux marked every hole lost and at least 15/16 arrived.
+    holes = tp->packets_out - tp->sacked_out;
+    if (holes > 3 && (holes > 32 || holes > tp->packets_out / 16 || tp->lost_out != holes))
+        return;
+
+    base = max_t(u32, __tcp_set_rto(tp), tcp_rto_min(sk));
+    if (icsk->icsk_retransmits > 6)
+    {
+        // Old SACKs do not prove that the peer is still reachable.
+        // Only extend a nearly complete flight with confirmed losses.
+        u32 quiet = tcp_jiffies32 - tp->rcv_tstamp;
+        u32 floor;
+
+        if (tp->sacked_out < 64 || holes > tp->packets_out / 16 ||
+            tp->lost_out != holes || quiet >= 24U * HZ)
+            return;
+
+        // Linux doubles after this callback. Space consecutive retries
+        // by at least 1, 2 and 4 seconds as silence persists. Never
+        // accelerate a timer that already backed off past these stages.
+        floor = quiet < 8U * HZ ? (HZ + 1U) / 2 : (quiet < 16U * HZ ? HZ : 2U * HZ);
+        base = max(base, floor);
+        if (icsk->icsk_rto > 2ULL * base)
+            return;
+    }
+    icsk->icsk_rto = min(icsk->icsk_rto, base);
+}
+
+// Temporarily use native thin-stream retries for small tails.
 static void brutal_tail_state(struct sock *sk, u8 state)
 {
     struct tcp_sock *tp = tcp_sk(sk);
     struct brutal *ca = inet_csk_ca(sk);
+
+    if (state == TCP_CA_Loss && READ_ONCE(sack_recovery))
+        brutal_sack_timeout(sk);
 
     if (state == TCP_CA_Loss && sk->sk_state == TCP_ESTABLISHED &&
         tp->packets_out && tp->packets_out < 4 && tp->write_seq == tp->snd_nxt &&

@@ -2,6 +2,12 @@
 
 TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorithm ported to TCP, as a Linux kernel module. Information about Brutal itself can be found in the [Hysteria documentation](https://hysteria.network/docs/advanced/Full-Server-Config/#bandwidth-behavior-explained).
 
+### v2.0.19
+
+SACK head recovery and adaptive backoff protection share one independent switch, **on by default**. Use `sudo brutalctl recovery status`, `sudo brutalctl recovery off` or `sudo brutalctl recovery on` with the matching tool and loaded module. An unset saved value leaves the default on unless overridden. Changes affect future loss decisions on existing connections without rescheduling pending timers. Disabling restores v2.0.18 timeout handling.
+
+When later data has arrived but a gap blocks delivery, the module bounds native retry delays. Only confirmed losses in nearly complete flights qualify for extended protection. It stops extending after 24 seconds of silence or 13 timeouts. Outages can cause more retries. This does not generate redundancy copies or change pacing. [Test results](bench/core19/dynamic/README.zh.md)
+
 ### v2.0.18
 
 The core limits unsent data and paces persistent SACK gaps even with all three optional features off. The stable release keeps beta.1 pacing and temporarily enables Linux bounded linear retries on established, drained flows entering loss recovery with 1–3 packets outstanding, a nonzero receive window and at least 16 MSS acknowledged. Explicit TCP_THIN_LINEAR_TIMEOUTS settings made while using Brutal take precedence. This may increase early retries during an outage. Larger SACK backlogs can still trigger exponential backoff. No sysctl changes are required. [Test results (Chinese)](bench/core18/STABLE.zh.md)
@@ -102,19 +108,20 @@ The example speaks to the module directly and works without a rule. **With a rul
 
 ## Live controls (v2.0.17+)
 
-All three features default to off. Check the loaded version with `sudo brutalctl status`. Both the tool and loaded module must support live controls. If an older module is still in use after DKMS installation, schedule a reboot. Once upgraded, switches apply to existing and new Brutal connections on the host without a reload or sysctl changes.
+Window, redundancy and confirm default to off. Recovery defaults to on since v2.0.19. Check the loaded version with `sudo brutalctl status`. Both the tool and loaded module must support live controls. If an older module is still in use after DKMS installation, schedule a reboot. Once upgraded, switches apply to existing and new Brutal connections on the host without a reload or sysctl changes.
 
 | Feature | Enable | Disable | When to try it |
 | --- | --- | --- | --- |
+| SACK recovery and adaptive backoff | `sudo brutalctl recovery on` | `sudo brutalctl recovery off` | Repeated losses blocking video segment delivery. |
 | Adaptive receive-window protection | `sudo brutalctl window on` | `sudo brutalctl window off` | Try first for window-limited high-RTT single flows or video stalls. Adjusts pacing on subsequent rate updates. |
 | Selective redundancy | `sudo brutalctl redundancy on` | `sudo brutalctl redundancy off` | Repeated loss of native IPv4 head retransmissions with spare bandwidth. Leave off on congested or busy hosts unless measured benefits justify extra traffic. |
 | Double confirmation | `sudo brutalctl confirm on` | `sudo brutalctl confirm off` | Repeated timeouts with historical RACK reordering. Requires two checks before allowing an extra recovery attempt. |
 
-All switches are independent starting with v2.0.17 (tool and module). Upgrades retain saved values. With confirm alone, only a twice-confirmed timeout rescue under historical RACK reordering is eligible. Disable both recovery switches to stop all extra sends and clear shared tracking.
+All switches are independent starting with v2.0.17 (tool and module). Upgrades retain saved values. With confirm alone, only a twice-confirmed timeout rescue under historical RACK reordering is eligible. Disable `redundancy` and `confirm` to stop all extra sends and clear shared tracking.
 
-Use `sudo brutalctl status` for the loaded version, reference count, running and saved settings and statistics. Use `sudo brutalctl confirm status` for one switch (also window or redundancy). Changes save all three settings to `/etc/modprobe.d/zz-brutalctl.conf` across DKMS upgrades and normal modprobe loads. Direct insmod bypasses this file. The saved column covers only this file. Check other module options for conflicts. An unset file has no saved settings. Unrecognized files are protected against overwrite.
+Use `sudo brutalctl status` for the loaded version, reference count, running and saved settings and statistics. Use `sudo brutalctl confirm status` for one switch (also window, redundancy or recovery). Recovery saves separately to `/etc/modprobe.d/zz-brutalctl-recovery.conf`. The other three settings are saved together to `/etc/modprobe.d/zz-brutalctl.conf` across DKMS upgrades and normal modprobe loads. Direct insmod bypasses these files. The saved column covers only these files. Check other module options for conflicts. An unset file has no saved settings. Unrecognized files are protected against overwrite.
 
-`sudo brutalctl stats` reports current tracked sockets (pending) and cumulative counters since module load. Compare head_retries, candidates, copies, timeout sends (rescues) and associated head_dsacks against client stalls. These counters cannot establish earlier delivery. Disable both recovery switches if extra traffic gives no improvement.
+`sudo brutalctl stats` reports current tracked sockets (pending) and cumulative counters since module load. Compare head_retries, candidates, copies, timeout sends (rescues) and associated head_dsacks against client stalls. These counters cannot establish earlier delivery. Disable `redundancy` and `confirm` if extra traffic gives no improvement.
 
 ## How it works
 

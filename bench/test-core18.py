@@ -8,7 +8,7 @@ sock = (root / 'brutal_sockopt.c').read_text()
 cc = (root / 'brutal_cc.c').read_text()
 callback = sock[sock.index('static bool brutal_stream_memory_free'):sock.index('// Prepare the proto tables')]
 pacing = cc[cc.index('    // With a single sender'):cc.index('    // Spread the last fraction')]
-tail = cc[cc.index('static void brutal_tail_state'):cc.index('static void brutal_release')]
+tail = cc[cc.index('static void brutal_sack_timeout'):cc.index('static void brutal_release')]
 flags = '\n'.join(x for x in (root / 'brutal.h').read_text().splitlines()
                   if x.startswith('#define BRUTAL_TAIL_'))
 stub = """
@@ -34,9 +34,17 @@ typedef uint8_t u8;
 #define TCP_INFINITE_SSTHRESH 0x7fffffff
 #define MIN_CWND 4
 #define inet_csk_ca(sk) (&(sk)->ca)
+#define max_t(t,a,b) max((t)(a),(t)(b))
+#define inet_connection_sock sock
+#define __tcp_set_rto(tp) 300U
+#define tcp_rto_min(sk) 200U
+static bool sack_recovery = true;
+#define HZ 1000U
+#define tcp_jiffies32 5000U
 struct brutal { u8 tail_flags; };
 struct sock {
     struct brutal ca;
+    u32 icsk_backoff,icsk_rto,is_sack_reneg,srtt_us,rcv_tstamp;
     u32 sk_state,packets_out,bytes_acked,thin_lto,snd_ssthresh;
     unsigned long sk_pacing_rate;
     u32 sk_family,notsent_lowat,write_seq,snd_nxt,sacked_out,tcp_mstamp,
@@ -59,6 +67,69 @@ static u64 pace(struct sock *sk,struct ca *brutal,u32 loss) {
     return rate;
 }
 int main(void) {
+    struct sock h={.sk_state=TCP_ESTABLISHED,.packets_out=1823,.sacked_out=1820,
+                   .bytes_acked=65536,.snd_wnd=64000000,.mss_cache=1000,
+                   .icsk_backoff=2,.icsk_rto=1200,.icsk_ca_state=TCP_CA_Loss,
+                   .icsk_retransmits=2,.lost_out=3,.srtt_us=1600000};
+    sack_recovery=false;
+    brutal_tail_state(&h,TCP_CA_Loss);
+    assert(h.icsk_rto==1200);
+    sack_recovery=true;
+    brutal_tail_state(&h,TCP_CA_Loss);
+    assert(h.icsk_rto==300 && h.icsk_backoff==2 && h.icsk_retransmits==2 && !h.thin_lto);
+    h.icsk_rto=1200;
+#define SKIP(field,value) do { struct sock k=h; k.field=value; brutal_tail_state(&k,TCP_CA_Loss); assert(k.icsk_rto==1200); } while(0)
+    SKIP(icsk_retransmits,0);
+    SKIP(icsk_retransmits,14);
+    SKIP(sacked_out,1819);
+    SKIP(sacked_out,1823);
+    SKIP(is_sack_reneg,1);
+    SKIP(ca.tail_flags,BRUTAL_TAIL_APP);
+    SKIP(snd_wnd,0);
+    SKIP(write_seq,1000);
+    SKIP(icsk_ca_state,0);
+    struct sock partial=h;
+    partial.write_seq=56;
+    brutal_tail_state(&partial,TCP_CA_Loss);
+    assert(partial.icsk_rto==300);
+    struct sock burst=h;
+    burst.packets_out=1077;burst.sacked_out=1068;burst.lost_out=9;
+    burst.icsk_retransmits=6;
+    brutal_tail_state(&burst,TCP_CA_Loss);
+    assert(burst.icsk_rto==300);
+    burst.icsk_rto=1200;burst.lost_out=8;
+    brutal_tail_state(&burst,TCP_CA_Loss);
+    assert(burst.icsk_rto==1200);
+    burst.packets_out=64;burst.sacked_out=56;
+    brutal_tail_state(&burst,TCP_CA_Loss);
+    assert(burst.icsk_rto==1200);
+    burst.packets_out=1077;burst.sacked_out=1044;burst.lost_out=33;
+    brutal_tail_state(&burst,TCP_CA_Loss);
+    assert(burst.icsk_rto==1200);
+    // 18 missing segments out of 1576 in the historical 113s stall.
+    struct sock d=h;
+    d.packets_out=1576;d.sacked_out=1558;d.lost_out=18;
+    d.icsk_retransmits=7;
+#define STAGE(ms,prior,expected) do { struct sock k=d; k.rcv_tstamp=tcp_jiffies32-(ms); k.icsk_rto=(prior); brutal_tail_state(&k,TCP_CA_Loss); assert(k.icsk_rto==(expected) && k.icsk_backoff==d.icsk_backoff && k.icsk_retransmits==d.icsk_retransmits); } while(0)
+    sack_recovery=false;
+    STAGE(7999,600,600);
+    sack_recovery=true;
+    STAGE(7999,600,500);
+    STAGE(8000,1000,1000);
+    STAGE(15999,2000,1000);
+    STAGE(16000,2000,2000);
+    d.icsk_retransmits=13;
+    STAGE(23999,4000,2000);
+    STAGE(24000,4000,4000);
+    STAGE(0,8000,8000);
+    d.icsk_retransmits=14;
+    STAGE(9000,2000,2000);
+    d.icsk_retransmits=7;d.lost_out=17;
+    STAGE(5000,600,600);
+    d.packets_out=46;d.sacked_out=45;d.lost_out=1;
+    STAGE(5000,600,600);
+    d.sacked_out=0;
+    STAGE(5000,600,600);
     struct sock t={.sk_state=TCP_ESTABLISHED,.packets_out=3,.bytes_acked=16000,
                    .snd_wnd=64000,.mss_cache=1000,.snd_ssthresh=TCP_INFINITE_SSTHRESH};
     brutal_tail_state(&t,TCP_CA_Loss);

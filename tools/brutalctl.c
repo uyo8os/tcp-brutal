@@ -33,7 +33,7 @@ static int usage(void)
           "       brutalctl del <prefix>[/<len>]\n"
           "       brutalctl flush\n"
           "       brutalctl status | stats\n"
-          "       brutalctl window|redundancy|confirm on|off|status\n"
+          "       brutalctl window|redundancy|confirm|recovery on|off|status\n"
           "\n"
           "All connections to the prefix share the rate as one group. add also installs\n"
           "the route that makes the kernel use brutal for the prefix (ip route replace\n"
@@ -337,10 +337,17 @@ static int add_rule(int argc, char **argv)
 #define SYS_BRUTAL "/sys/module/brutal/"
 #define CONFIG_DIR "/etc/modprobe.d"
 #define CONFIG_FILE CONFIG_DIR "/zz-brutalctl.conf"
+#define RECOVERY_FILE CONFIG_DIR "/zz-brutalctl-recovery.conf"
+#define RECOVERY_FORMAT "# Managed by brutalctl\noptions brutal sack_recovery=%d\n"
 #define CONFIG_LINE "options brutal window_guard=%d redundancy=%d confirm_rto=%d\n"
 #define CONFIG_FORMAT "# Managed by brutalctl\n" CONFIG_LINE
 
-static const char *const features[] = {"window", "redundancy", "confirm"};
+enum
+{
+    RECOVERY = 3,
+    FEATURE_COUNT
+};
+static const char *const features[] = {"window", "redundancy", "confirm", "recovery"};
 
 static int read_value(const char *key, char *buf, size_t size)
 {
@@ -362,11 +369,20 @@ static int read_value(const char *key, char *buf, size_t size)
     return 0;
 }
 
-static int current_mask(void)
+static int current_mask(int recovery)
 {
     char buf[32];
-    if (read_value("parameters/features", buf, sizeof(buf)) < 0)
+    if (read_value(recovery ? "parameters/sack_recovery" : "parameters/features", buf, sizeof(buf)) < 0)
         return -1;
+    if (recovery)
+    {
+        if (!strcmp(buf, "Y") || !strcmp(buf, "1"))
+            return 1;
+        if (!strcmp(buf, "N") || !strcmp(buf, "0"))
+            return 0;
+        errno = EINVAL;
+        return -1;
+    }
     if (strlen(buf) != 1 || !strchr("01234567", buf[0]))
     {
         errno = EINVAL;
@@ -375,9 +391,9 @@ static int current_mask(void)
     return buf[0] - '0';
 }
 
-static int apply_mask(int mask)
+static int apply_mask(int recovery, int mask)
 {
-    int fd = open(SYS_BRUTAL "parameters/features", O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+    int fd = open(recovery ? SYS_BRUTAL "parameters/sack_recovery" : SYS_BRUTAL "parameters/features", O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0)
         return -1;
     char value = '0' + mask;
@@ -390,53 +406,56 @@ static int apply_mask(int mask)
     return -1;
 }
 
-static int format_config(char *buf, size_t size, int mask)
+static int format_config(char *buf, size_t size, int recovery, int mask)
 {
+    if (recovery)
+        return snprintf(buf, size, RECOVERY_FORMAT, mask);
     return snprintf(buf, size, CONFIG_FORMAT, !!(mask & 1), !!(mask & 2), !!(mask & 4));
 }
 
 /* Never replace unrelated contents, even if a user chose the same filename. */
-static int saved_mask(void)
+static int saved_mask(int recovery)
 {
     char line[256], expected[256];
-    int fd = open(CONFIG_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    int fd = open(recovery ? RECOVERY_FILE : CONFIG_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0)
         return errno == ENOENT ? -1 : -2;
     ssize_t n = read(fd, line, sizeof(line));
     close(fd);
-    for (int mask = 0; mask <= 7; mask++)
+    for (int mask = 0; mask <= (recovery ? 1 : 7); mask++)
     {
-        if (n == format_config(expected, sizeof(expected), mask) && !memcmp(expected, line, n))
+        if (n == format_config(expected, sizeof(expected), recovery, mask) && !memcmp(expected, line, n))
             return mask;
     }
     return -2;
 }
 
-static int save_features(int old, int mask, int dir)
+static int save_features(int recovery, int old, int mask, int dir)
 {
+    const char *file = recovery ? RECOVERY_FILE : CONFIG_FILE;
     char tmp[] = CONFIG_DIR "/.brutalctl.XXXXXX", buf[256];
-    int n = format_config(buf, sizeof(buf), mask);
+    int n = format_config(buf, sizeof(buf), recovery, mask);
     int fd = mkstemp(tmp);
     if (fd < 0)
     {
-        perror("create " CONFIG_FILE);
+        perror(file);
         return 1;
     }
     int failed = write(fd, buf, n) != n || fchmod(fd, 0644) || fsync(fd);
     if (close(fd) || failed)
     {
-        perror("prepare " CONFIG_FILE);
+        perror(file);
         goto fail;
     }
-    if (apply_mask(mask))
+    if (apply_mask(recovery, mask))
     {
         perror("change brutal features");
         goto fail;
     }
-    if (rename(tmp, CONFIG_FILE))
+    if (rename(tmp, file))
     {
-        perror("save " CONFIG_FILE);
-        if (apply_mask(old))
+        perror(file);
+        if (apply_mask(recovery, old))
             perror("runtime rollback failed, check brutalctl status");
         goto fail;
     }
@@ -445,7 +464,7 @@ static int save_features(int old, int mask, int dir)
         perror("settings applied but directory sync failed");
         return 1;
     }
-    if (current_mask() != mask || saved_mask() != mask)
+    if (current_mask(recovery) != mask || saved_mask(recovery) != mask)
     {
         fputs("Settings changed concurrently. Check brutalctl status.\n", stderr);
         return 1;
@@ -498,10 +517,16 @@ static int feature_cmd(int which, const char *action)
         return 1;
     }
     int result = 1;
-    int runtime = current_mask();
-    int saved = saved_mask();
+    int recovery = which == RECOVERY;
+    int runtime = current_mask(recovery);
+    int saved = saved_mask(recovery);
     if (runtime < 0)
     {
+        if (recovery)
+        {
+            fputs("Recovery requires a loaded module with sack_recovery (v2.0.19 or later).\n", stderr);
+            goto done;
+        }
         fputs("Cannot read brutal runtime features. Load tcp-brutal 2.0.16 or later and check permissions.\n", stderr);
         if (change)
             goto done;
@@ -510,14 +535,15 @@ static int feature_cmd(int which, const char *action)
     {
         if (saved == -2)
         {
-            fputs("Refusing to overwrite unrecognized " CONFIG_FILE "\n", stderr);
+            fprintf(stderr, "Refusing to overwrite unrecognized %s\n", recovery ? RECOVERY_FILE : CONFIG_FILE);
             goto done;
         }
-        int target = on ? runtime | (1 << which) : runtime & ~(1 << which);
-        if (save_features(runtime, target, dir))
+        int target = recovery ? on : (on ? runtime | (1 << which) : runtime & ~(1 << which));
+        if (save_features(recovery, runtime, target, dir))
             goto done;
         saved = runtime = target;
-        which = -1;
+        if (!recovery)
+            which = -1;
     }
     char buf[64];
     if (!read_value("version", buf, sizeof(buf)))
@@ -525,14 +551,27 @@ static int feature_cmd(int which, const char *action)
     if (!read_value("refcnt", buf, sizeof(buf)))
         printf("Module references %s\n", buf);
     printf("%-14s %-10s saved by brutalctl\n", "Feature", "running");
-    for (int i = 0; i < 3; i++)
-        if (which < 0 || which == i)
-            printf("%-14s %-10s %s\n", features[i], runtime < 0 ? "unknown" : runtime & (1 << i) ? "on"
-                                                                                                 : "off",
-                   saved == -2 ? "unrecognized" : saved == -1    ? "unset"
-                                              : saved & (1 << i) ? "on"
-                                                                 : "off");
     result = runtime < 0 || saved == -2;
+    for (int i = 0; i < FEATURE_COUNT; i++)
+    {
+        if (which >= 0 && which != i)
+            continue;
+        int bit = i == RECOVERY ? 1 : 1 << i;
+        int active = runtime, stored = saved;
+        if (i == RECOVERY && !recovery)
+        {
+            active = current_mask(1);
+            if (active < 0 && errno == ENOENT)
+                continue; // Older modules only expose the original three switches.
+            stored = saved_mask(1);
+            if (active < 0 || stored == -2)
+                result = 1;
+        }
+        const char *running = active < 0 ? "unknown" : (active & bit ? "on" : "off");
+        const char *persisted = stored == -2 ? "unrecognized" : stored == -1 ? "unset"
+                                                                             : (stored & bit ? "on" : "off");
+        printf("%-14s %-10s %s\n", features[i], running, persisted);
+    }
     if (!change && which == -1 && runtime >= 0)
         show_stats();
 done:
@@ -552,7 +591,7 @@ int main(int argc, char **argv)
         return feature_cmd(-1, "status");
     if (!strcmp(argv[1], "stats") && argc == 2)
         return show_stats();
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < FEATURE_COUNT; i++)
         if (!strcmp(argv[1], features[i]))
             return argc == 3 ? feature_cmd(i, argv[2]) : usage();
     if (!strcmp(argv[1], "list") || !strcmp(argv[1], "ls"))

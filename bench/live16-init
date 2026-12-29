@@ -7,10 +7,26 @@ mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
 insmod /virtio_blk.ko
 sleep 1
+grep -qw ext4 /proc/filesystems || /sbin/modprobe ext4
 mount -t ext4 /dev/vda /etc/modprobe.d
 /sbin/modprobe "$(cat /etc/modules-load.d/brutal.conf)"
 p=/sys/module/brutal/parameters
 check() { test "$(cat "$p/features")" = "$1"; }
+recovery() {
+    brutalctl recovery "$1" >/dev/null
+    test "$(cat "$p/sack_recovery")" = "$2"
+    brutalctl recovery status | grep -Eq "^recovery +$1 +$1$"
+    check "$3"
+}
+matrix() {
+    for mask in 0 1 2 3 4 5 6 7; do
+        echo "$mask" >"$p/features"
+        recovery off N "$mask"
+        recovery on Y "$mask"
+    done
+    echo 0 >"$p/features"
+    echo PASS-independent
+}
 toggle() {
     brutalctl "$1" "$2" >/dev/null
     check "$3"
@@ -19,6 +35,10 @@ brutalctl status
 case "$(cat /proc/cmdline)" in
 *phase=live*)
     check 0
+    if test -e "$p/sack_recovery"; then
+        test "$(cat "$p/sack_recovery")" = Y
+        brutalctl recovery status | grep -Eq '^recovery +on +unset$'
+    fi
     ip link set lo up
     ip link set lo mtu 1500
     insmod /sch_netem.ko
@@ -28,6 +48,10 @@ case "$(cat /proc/cmdline)" in
     pid=$!
     sleep 2
     before=$(cat /progress)
+    if test -e "$p/sack_recovery"; then
+        matrix
+        test ! -e /etc/modprobe.d/zz-brutalctl.conf
+    fi
     toggle confirm on 4
     toggle redundancy off 4
     brutalctl status
@@ -69,16 +93,37 @@ case "$(cat /proc/cmdline)" in
     brutalctl stats
     toggle redundancy off 5
     toggle window off 4
+    if test -e "$p/sack_recovery"; then
+        test "$(cat "$p/sack_recovery")" = Y
+        cp /etc/modprobe.d/zz-brutalctl.conf /tmp/old
+        recovery off N 4
+        cmp /tmp/old /etc/modprobe.d/zz-brutalctl.conf
+    fi
     mount -o remount,ro /dev/vda /etc/modprobe.d
     if brutalctl window on; then exit 1; fi
+    if test -e "$p/sack_recovery"; then
+        if brutalctl recovery on; then exit 1; fi
+        test "$(cat "$p/sack_recovery")" = N
+    fi
     check 4
     ;;
 *phase=restart*)
     check 4
+    if test -e "$p/sack_recovery"; then
+        test "$(cat "$p/sack_recovery")" = N
+        brutalctl recovery status | grep -Eq '^recovery +off +off$'
+        recovery on Y 4
+    fi
     toggle redundancy off 4
     toggle confirm off 0
     ;;
-*phase=off*) check 0 ;;
+*phase=off*)
+    check 0
+    if test -e "$p/sack_recovery"; then
+        test "$(cat "$p/sack_recovery")" = Y
+        brutalctl recovery status | grep -Eq '^recovery +on +on$'
+    fi
+    ;;
 *) exit 1 ;;
 esac
 umount /etc/modprobe.d

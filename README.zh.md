@@ -4,13 +4,22 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 
 [安装和地址规则](#快速开始) · [开关速查](#brutalctl-开关速查) · [升级与回滚](RELEASE.zh.md) · [English](README.md)
 
-## v2.0.18 默认行为
+## v2.0.19 默认行为
 
-只要连接使用 Brutal，核心算法就会限制发送端未发数据的积压，并在持续丢包、乱序数据积累时调整发送节奏。三个增强开关都关着也生效。新安装默认全关，升级保留已保存的开关值。
+**SACK 队首恢复和动态退避保护共用一个独立开关 `recovery`，默认开启。** 新装或从旧版本升级时，未保存过该项就使用默认值。工具和已加载的模块都需要支持 v2.0.19。
 
-正式版沿用 Beta.1 的发送节奏。已确认至少 16 个 MSS 的数据、发送队列已发完且对端窗口非零的已建立连接，进入丢失恢复时如果只剩 1–3 个未累计确认的包，可临时使用 Linux 自带的有限次线性重试。离开恢复状态或切换算法时撤销模块临时设置。应用在启用 Brutal 后显式设置 `TCP_THIN_LINEAR_TIMEOUTS` 时，模块尊重该选择。
+```bash
+sudo brutalctl recovery status  # 只查这一项
+sudo brutalctl recovery off     # 关闭两项保护，恢复 v2.0.18 的超时处理
+sudo brutalctl recovery on      # 重新开启并保存
+```
 
-这能缩短部分尾包连续丢失时的等待，但在持续断网时可能增加早期重试。即使只缺一个包，只要尚未累计确认的包数达到 4 个（包括已被 SACK 确认的包），仍可能发生指数退避。无需修改 sysctl。详见[测试结果和适用范围](bench/core18/STABLE.zh.md)。
+- **SACK 队首恢复**。客户端已收到大量后续数据，但前面缺包时，应用仍要等缺口补齐。满足条件时，Brutal 限制原生重传等待时间的增长，减少视频分段长时间卡住的机会。
+- **动态退避保护**。连续重传仍丢失时，只有绝大多数数据已到达、剩余缺口已判丢等条件满足，才会延长保护。随着对端静默时间增加逐步拉长间隔，静默达到 24 秒或超过第 13 次超时便不再延长。
+
+建议在连续丢包、视频分段长时间等待时保留默认值。断网时可能增加原生重试，若线路实测卡顿或重传增加，可以单独关闭对比。它不发送冗余副本，不改变发送速率算法，不能保证提速。`copies` 为零不代表保护未开启。详见[受控试验与适用范围](bench/core19/dynamic/README.zh.md)。
+
+切换从已有连接下一次进入丢失状态判断时生效，已安排的重传不会立即改期。关闭后仍保留 v2.0.18 的发送积压控制和 1–3 个未确认包时的[尾包保护](bench/core18/STABLE.zh.md)。
 
 ## brutalctl 开关速查
 
@@ -25,10 +34,11 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 
 ### 开启、关闭、查看
 
-新装默认全关。开关影响本机已使用 Brutal 的新旧连接，不会自动把 BBR 或其他 TCP 连接改成 Brutal。切换无需断开连接、重启服务或修改 sysctl。
+v2.0.19 新装仅开启 recovery，window、redundancy、confirm 默认关闭。开关影响本机已使用 Brutal 的新旧连接，不会自动把 BBR 或其他 TCP 连接改成 Brutal。切换无需断开连接、重启服务或修改 sysctl。
 
 | 功能 | 开启 | 关闭 | 查看 |
 | --- | --- | --- | --- |
+| 队首恢复与动态退避保护（v2.0.19 起） | `brutalctl recovery on` | `brutalctl recovery off` | `brutalctl recovery status` |
 | 自适应接收窗口保护 | `brutalctl window on` | `brutalctl window off` | `brutalctl window status` |
 | 选择性冗余重发 | `brutalctl redundancy on` | `brutalctl redundancy off` | `brutalctl redundancy status` |
 | 双重确认恢复 | `brutalctl confirm on` | `brutalctl confirm off` | `brutalctl confirm status` |
@@ -36,22 +46,24 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 **只开双重确认**（v2.0.17 起）。从任意初始状态执行以下命令。
 
 ```bash
+sudo brutalctl recovery off  # v2.0.19 之前跳过此行
 sudo brutalctl window off
 sudo brutalctl redundancy off
 sudo brutalctl confirm on
 sudo brutalctl status
 ```
 
-应看到如下状态。此时允许通过双重确认的超时恢复补发，普通冗余保持关闭。
+v2.0.19 应看到如下状态，旧版没有 recovery 行。此时允许通过双重确认的超时恢复补发，普通冗余保持关闭。
 
 ```text
 Feature        running    saved by brutalctl
 window         off        off
 redundancy     off        off
 confirm        on         on
+recovery       off        off
 ```
 
-**关闭所有额外补发，保留窗口保护现状**（两个版本都适用）。
+**关闭所有额外补发，保留窗口保护现状**。
 
 ```bash
 sudo brutalctl confirm off
@@ -59,9 +71,10 @@ sudo brutalctl redundancy off
 sudo brutalctl status
 ```
 
-**全部关闭**（两个版本都适用）。
+**全部关闭**。
 
 ```bash
+sudo brutalctl recovery off  # v2.0.19 之前跳过此行
 sudo brutalctl confirm off
 sudo brutalctl redundancy off
 sudo brutalctl window off
@@ -72,10 +85,10 @@ sudo brutalctl status
 
 | 现象 | 建议 | 如何判断 |
 | --- | --- | --- |
-| 单线程慢、视频分段加载卡顿，尤其是高延迟且接收窗口受限 | 先关两个恢复开关，再执行 `brutalctl window on` | 它在后续速率更新时调整发送节奏，无法扩大客户端缓冲。对比同一视频的缓冲时间和单流速度。 |
+| 单线程慢、视频分段加载卡顿，尤其是高延迟且接收窗口受限 | 先关`redundancy` 和 `confirm` ，再执行 `brutalctl window on` | 它在后续速率更新时调整发送节奏，无法扩大客户端缓冲。对比同一视频的缓冲时间和单流速度。 |
 | IPv4 队首数据反复重传仍丢失，线路有带宽余量 | 先单独试 `brutalctl redundancy on` | 只保护符合条件的重传。若额外流量增加但卡顿没改善，关闭它。 |
 | 连续重传超时，历史 RACK 重排记录仍阻碍恢复 | 试上面的「只开双重确认」 | 只有两次检查都满足条件才允许超时补发。当前重排或重复确认仍可能阻止补发。 |
-| 线路稳定、排队严重、带宽已满或高并发 | 先保持两个恢复开关关闭 | 一次只改一个变量，避免额外流量加重排队。 |
+| 线路稳定、排队严重、带宽已满或高并发 | 先保持`redundancy` 和 `confirm` 关闭 | 一次只改一个变量，避免额外流量加重排队。 |
 
 ### 怎么知道是否生效
 
@@ -85,7 +98,7 @@ sudo brutalctl status
 
 | 字段 | 含义 |
 | --- | --- |
-| `pending` | 当前正在跟踪的连接数，两个恢复开关都关闭时清空 |
+| `pending` | 当前正在跟踪的连接数，`redundancy` 和 `confirm` 都关闭时清空 |
 | `head_retries` / `candidates` | 跟踪逻辑观察到的原生队首重传 / 纳入保护的候选 |
 | `copies` / `head_copies` | 实际补发 / 其中的队首补发 |
 | `emergencies` / `rescues` | 紧急补发 / 超时补发。后者包含多种超时路径，不能单独证明双重确认成功 |
@@ -97,7 +110,7 @@ sudo brutalctl status
 
 ### 重启和升级后怎么检查
 
-每次成功切换都会保存三个当前值到 `/etc/modprobe.d/zz-brutalctl.conf`，无需另执行保存命令。正常通过 modprobe 加载时恢复，DKMS 升级保留文件。重启后再运行 `sudo brutalctl status` 对比两列。若不一致，检查其他手写的 `options brutal` 行是否冲突，以及是否绕过 modprobe 使用了 insmod。此文件只保存开关，不保存路由或限速规则。
+`running` 是当前状态，`saved by brutalctl` 是保存值。`on unset` 表示当前已开启、未显式保存。切换 recovery 只写入 `/etc/modprobe.d/zz-brutalctl-recovery.conf`。切换其余三项时将这三项一起保存到 `/etc/modprobe.d/zz-brutalctl.conf`，无需另执行保存命令。正常通过 modprobe 加载时恢复，DKMS 升级保留文件。重启后再运行 `sudo brutalctl status` 对比两列。若不一致，检查其他手写的 `options brutal` 行是否冲突，以及是否绕过 modprobe 使用了 insmod。此文件只保存开关，不保存路由或限速规则。
 
 ## 快速开始
 

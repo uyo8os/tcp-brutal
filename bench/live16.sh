@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run in a disposable Debian trixie build container with v2.0.17 installed.
+# Run in a disposable Debian trixie build container with brutalctl from the matching build installed.
 # Usage: bash bench/live16.sh /path/to/uncompressed/brutal.ko
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,6 +20,9 @@ cp bin/tc sbin/tc
 cp --parents /lib64/ld-linux-x86-64.so.2 .
 ln -sf ../bin/kmod sbin/modprobe
 for x in virtio_blk sch_netem; do xzcat $(find "/lib/modules/$k" -name "$x.ko.xz") >$x.ko; done
+modprobe -S "$k" --show-depends ext4 | while read -r action path rest; do
+    if [ "$action" = insmod ]; then cp "$path" "lib/modules/$k/"; fi
+done
 cp "$work"/src.ko lib/modules/$k/brutal.ko
 touch lib/modules/$k/{modules.order,modules.builtin,modules.builtin.modinfo}
 depmod -b "$PWD" $k
