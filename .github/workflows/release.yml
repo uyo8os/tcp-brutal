@@ -114,5 +114,8 @@ jobs:
           if [[ "$BETA" == true ]]; then
             flags+=(--prerelease --latest=false)
           fi
+          if [[ "$TAG" == v2.0.20 ]]; then
+            flags+=(--notes "保留窗口保护（默认关闭），启用 SACK 队首恢复（默认开启）。移除 redundancy、confirm、stats 命令。升级前请停止占用模块的服务。模拟突发丢包时一组单线程吞吐比上游 v2.0.2 低 7.3%，未证明所有线路均有提速。[完整测试](https://github.com/$GH_REPO/blob/$TAG/bench/core20/final/README.zh.md)")
+          fi
           gh release create "$TAG" --verify-tag --title "TCP Brutal $TAG" \
             --generate-notes "${flags[@]}" tcp-brutal.dkms.tar.gz hashes.txt

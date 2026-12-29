@@ -4,9 +4,9 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 
 [安装和地址规则](#快速开始) · [开关速查](#brutalctl-开关速查) · [升级与回滚](RELEASE.zh.md) · [English](README.md)
 
-## v2.0.20 候选版（未发布）
+## v2.0.20 正式版
 
-沿用 v2.0.19 核心和两个独立开关。只影响已使用 Brutal 的连接，运行时切换不需要重启或修改 sysctl。线上安装脚本默认仍获取已发布的正式版。详见[本次实测](bench/core20/final/README.zh.md)。
+从 v2.0.18 升级后保留窗口保护，新增默认开启的队首恢复，移除选择性冗余和双重确认。模拟突发丢包时一组单线程吞吐比上游原版低 7.3%，不同线路收益有差异。只影响已使用 Brutal 的连接，运行时切换不需要重启或修改 sysctl。线上安装脚本默认仍获取已发布的正式版。详见[本次实测](bench/core20/final/README.zh.md)。
 
 | 开关 | 默认 | 用途 |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ sudo brutalctl window off       # 恢复默认
 
 **保存与升级**。running 是当前值，saved by brutalctl 是保存值，unset 表示未显式保存。成功切换会单独写入 /etc/modprobe.d 下的 zz-brutalctl.conf（window）或 zz-brutalctl-recovery.conf（recovery）。正常 modprobe 加载会恢复，直接 insmod 会绕过这些文件。旧版托管文件里的 window 和 recovery 值继续生效。下一次修改 window 时，文件只保存 window_guard。
 
-已移除选择性冗余、双重确认、相关统计和旧命令 redundancy、confirm、stats。旧文件中的 redundancy 和 confirm_rto 参数不会启动补发。请配套使用同一构建的工具和模块。三个候选版本号均为 2.0.20，本版的 status 只列出 window 和 recovery。
+已移除选择性冗余、双重确认、相关统计和旧命令 redundancy、confirm、stats。旧文件中的 redundancy 和 confirm_rto 参数不会启动补发。请配套使用同一构建的工具和模块。本版的 status 只列出 window 和 recovery。
 
 ## 快速开始
 

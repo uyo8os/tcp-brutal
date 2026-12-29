@@ -2,9 +2,9 @@
 
 TCP Brutal is [Hysteria](https://hysteria.network/)'s congestion control algorithm ported to TCP, as a Linux kernel module. Information about Brutal itself can be found in the [Hysteria documentation](https://hysteria.network/docs/advanced/Full-Server-Config/#bandwidth-behavior-explained).
 
-### v2.0.20 candidate (unreleased)
+### v2.0.20
 
-Based on v2.0.19. Only window and recovery remain. [Test results](bench/core20/final/README.zh.md)
+Upgrading from v2.0.18 leaves two switches, window (off) and recovery (on). The previous redundancy, confirm and stats commands are removed. One simulated burst-loss run showed 7.3% lower throughput than upstream v2.0.2. Results varied by workload. [Test results](bench/core20/final/README.zh.md)
 
 SACK head recovery and adaptive backoff protection share one independent switch, **on by default**. Use `sudo brutalctl recovery status`, `sudo brutalctl recovery off` or `sudo brutalctl recovery on` with the matching tool and loaded module. An unset saved value leaves the default on unless overridden. Changes affect future loss decisions on existing connections without rescheduling pending timers. Disabling restores v2.0.18 timeout handling.
 
