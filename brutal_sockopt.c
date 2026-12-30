@@ -1,6 +1,5 @@
 // Groups and the application interface: TCP_BRUTAL_PARAMS / TCP_BRUTAL_VERSION
 #include <linux/hashtable.h>
-#include <linux/jhash.h>
 #include <linux/slab.h>
 #include "brutal.h"
 
@@ -69,50 +68,11 @@ void brutal_group_put(struct brutal_group *g)
     kfree(g);
 }
 
-// Join also runs under RCU for address rules. On allocation failure the
-// existing node scheduler still enforces the group budget.
-static struct brutal_peer *brutal_peer_join(struct sock *sk, struct brutal_group *g)
-{
-    struct in6_addr addr = {};
-    struct brutal_peer *peer;
-    struct hlist_head *head;
-
-#if IS_ENABLED(CONFIG_IPV6)
-    if (sk->sk_family == AF_INET6)
-        addr = sk->sk_v6_daddr;
-    else
-#endif
-    {
-        addr.s6_addr32[2] = htonl(0xffff);
-        addr.s6_addr32[3] = sk->sk_daddr;
-    }
-    head = &g->peers[hash_32(jhash(&addr, sizeof(addr), 0), BRUTAL_PEER_BITS)];
-    hlist_for_each_entry(peer, head, node)
-    {
-        if (!memcmp(&peer->addr, &addr, sizeof(addr)))
-        {
-            WRITE_ONCE(peer->members, peer->members + 1);
-            return peer;
-        }
-    }
-    peer = kzalloc(sizeof(*peer), GFP_ATOMIC);
-    if (peer)
-    {
-        spin_lock_init(&peer->lock);
-        peer->addr = addr;
-        peer->members = 1;
-        hlist_add_head(&peer->node, head);
-    }
-    return peer;
-}
-
 // Takes over the caller's reference on g
-void brutal_group_join(struct sock *sk, struct brutal *brutal, struct brutal_group *g)
+void brutal_group_join(struct brutal *brutal, struct brutal_group *g)
 {
     brutal->group = g;
     spin_lock_bh(&g->lock);
-    brutal->peer = brutal_peer_join(sk, g);
-    brutal->peer_generation = 0;
     g->members++;
     spin_unlock_bh(&g->lock);
 }
@@ -126,18 +86,6 @@ void brutal_group_leave(struct brutal *brutal)
     brutal->group = NULL;
     brutal->resv_bytes = 0;
     spin_lock_bh(&g->lock);
-    if (brutal->peer)
-    {
-        struct brutal_peer *p = brutal->peer;
-
-        brutal->peer = NULL;
-        WRITE_ONCE(p->members, p->members - 1);
-        if (!p->members)
-        {
-            hlist_del(&p->node);
-            kfree(p);
-        }
-    }
     g->members--;
     spin_unlock_bh(&g->lock);
     brutal_group_put(g);
@@ -185,7 +133,7 @@ static int brutal_set_params(struct sock *sk, sockptr_t optval, unsigned int opt
             return -ENOMEM;
         }
         brutal_group_leave(brutal);
-        brutal_group_join(sk, brutal, g);
+        brutal_group_join(brutal, g);
     }
     if (brutal->group)
     {

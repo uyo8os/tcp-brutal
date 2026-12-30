@@ -82,84 +82,7 @@ static u64 brutal_guard_rate(u64 rate, u64 bdp, u32 base, u32 loss, u32 wnd, u32
     return ceiling;
 }
 
-// Estimate a wire budget from aggregate ACK/SACK progress, not the sum
-// of per-socket peak rates. A busy flow votes once per measurement window.
-// Expiring those votes lets a single download reclaim idle connections' shares.
-static u64 brutal_peer_rate(struct sock *sk, const struct rate_sample *rs)
-{
-    struct brutal *ca = inet_csk_ca(sk);
-    struct brutal_peer *p = ca->peer;
-    struct tcp_sock *tp = tcp_sk(sk);
-    u64 now, ceiling, elapsed, share = U64_MAX;
-    u32 period, active;
-
-    if (!p || READ_ONCE(p->members) < 2)
-        return share;
-    now = tp->tcp_mstamp;
-    period = clamp_t(u32, tp->srtt_us >> 2, 100000, 600000);
-    ceiling = READ_ONCE(ca->group->rate);
-    spin_lock_bh(&p->lock);
-    elapsed = now > p->start_us ? now - p->start_us : 0;
-    if (!p->start_us || elapsed > 4ULL * period || p->ceiling != ceiling)
-    {
-        p->ceiling = ceiling;
-        p->budget = max_t(u64, MIN_PACING_RATE, ceiling / 4);
-        p->probing = true;
-        p->previous = 0;
-        p->active = 0;
-        p->delivered = p->lost = 0;
-        p->start_us = now;
-        p->generation++;
-    }
-    else if (elapsed >= period)
-    {
-        if (p->active > 1 && p->delivered)
-        {
-            u64 delivered = div64_u64(p->delivered * USEC_PER_SEC, elapsed);
-            u64 target = p->budget;
-
-            // A single burst need not mean saturation. Keep probing unless
-            // loss is well above ordinary path noise. Scale the previous
-            // pacing request by the surviving fraction: observed delivery
-            // alone understates the request needed on timer-limited hosts.
-            // The first window includes unscheduled initial flights, so
-            // wait for a window with an actual shared pacing request.
-            if (p->previous > 1 && p->lost * 10 > p->delivered && p->delivered >= 64 * 1024)
-            {
-                u64 drop = div64_u64(p->lost * 1000, p->lost + p->delivered);
-
-                target -= div_u64(target * min_t(u64, 400, drop), 1000);
-                p->probing = false;
-            }
-            else if (delivered >= target / 3 && p->lost * 10 <= p->delivered)
-                target += target / (p->probing ? 4 : 24);
-            p->budget = clamp_t(u64, target, MIN_PACING_RATE, ceiling);
-        }
-        p->previous = p->active;
-        p->active = 0;
-        p->delivered = p->lost = 0;
-        p->start_us = now;
-        p->generation++;
-    }
-    if (rs)
-    {
-        p->delivered += (u64)rs->acked_sacked * tp->mss_cache;
-        p->lost += (u64)rs->losses * tp->mss_cache;
-        if (ca->peer_generation != p->generation && rs->acked_sacked &&
-            (tp->write_seq != tp->snd_nxt || tp->packets_out >= MIN_CWND))
-        {
-            ca->peer_generation = p->generation;
-            p->active++;
-        }
-    }
-    active = min(READ_ONCE(p->members), max(p->previous, p->active));
-    if (active > 1)
-        share = max_t(u64, 1, div_u64(p->budget, active));
-    spin_unlock_bh(&p->lock);
-    return share;
-}
-
-static void brutal_update_sample(struct sock *sk, const struct rate_sample *rs)
+void brutal_update_rate(struct sock *sk)
 {
     struct tcp_sock *tp = tcp_sk(sk);
     struct brutal *brutal = inet_csk_ca(sk);
@@ -168,7 +91,7 @@ static void brutal_update_sample(struct sock *sk, const struct rate_sample *rs)
     u32 epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
     u32 acked = 0, losses = 0, recent = 0, recent_loss = 0;
     u32 loss = 0;
-    u64 rate, bdp, cwnd, share;
+    u64 rate, bdp, cwnd;
     u32 cwnd_gain;
 
     advance_slots(brutal, epoch);
@@ -208,8 +131,7 @@ static void brutal_update_sample(struct sock *sk, const struct rate_sample *rs)
 
     // Under light loss, reclaim at most two percentage points of headroom.
     brutal->ack_rate = ACK_SCALE - min(loss, ACK_SCALE - MIN_ACK_RATE);
-    share = brutal_peer_rate(sk, rs);
-    rate = min(brutal_effective_rate(brutal), share);
+    rate = brutal_effective_rate(brutal);
     cwnd_gain = brutal->group ? READ_ONCE(brutal->group->cwnd_gain) : brutal->cwnd_gain;
 
     // Packets in flight over one RTT at this rate, times the gain. Done in u64
@@ -230,7 +152,9 @@ static void brutal_update_sample(struct sock *sk, const struct rate_sample *rs)
         cwnd += extra;
     }
 
-    // The node clock remains the outer budget across all peers.
+    // In a group, cwnd and sk_pacing_rate are sized for the full group rate so
+    // that a member can take all of it at any moment; the group clock decides
+    // the actual share.
     tp->snd_cwnd = clamp_t(u64, cwnd, MIN_CWND, min_t(u32, tp->snd_cwnd_clamp, INT_MAX));
 
     // Socket pacing and the group clock otherwise both wait for the
@@ -311,13 +235,7 @@ static void brutal_update_sample(struct sock *sk, const struct rate_sample *rs)
         rate = brutal_guard_rate(rate, bdp, base, loss, tp->snd_wnd, tp->mss_cache,
                                  tp->snd_nxt - tp->snd_una, tp->sacked_out,
                                  (u32)(tp->tcp_mstamp - brutal->progress_us));
-    rate = min(rate, share);
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
-}
-
-void brutal_update_rate(struct sock *sk)
-{
-    brutal_update_sample(sk, NULL);
 }
 
 // Segments tcp_write_xmit puts in one skb at this rate (mirrors tcp_tso_autosize)
@@ -354,7 +272,7 @@ static void brutal_group_reserve(struct sock *sk)
     struct brutal *brutal = inet_csk_ca(sk);
     struct brutal_group *g = brutal->group;
     u64 now = tp->tcp_clock_cache;
-    u64 rate, start, burst_rate;
+    u64 rate, start;
     u32 unsent, burst;
 
     if (!g)
@@ -397,12 +315,7 @@ static void brutal_group_reserve(struct sock *sk)
     if (tcp_packets_in_flight(tp) >= tp->snd_cwnd || !after(tcp_wnd_end(tp), tp->snd_nxt))
         return;
 
-    // A capped peer sends smaller bursts. Charge bytes at the node
-    // rate, keeping v2.0.21 reservations intact for a single connection.
-    burst_rate = rate;
-    if (brutal->peer && READ_ONCE(brutal->peer->members) > 1)
-        burst_rate = min_t(u64, rate, READ_ONCE(sk->sk_pacing_rate));
-    burst = brutal_burst_estimate(sk, burst_rate, unsent);
+    burst = brutal_burst_estimate(sk, rate, unsent);
 
     spin_lock_bh(&g->lock);
     // Do not spend accumulated idle credit on a queue that is already growing.
@@ -602,7 +515,7 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     brutal->slots[slot].acked += rs->acked_sacked;
     brutal->slots[slot].losses += rs->losses;
 
-    brutal_update_sample(sk, rs);
+    brutal_update_rate(sk);
 }
 
 static u32 brutal_undo_cwnd(struct sock *sk)
