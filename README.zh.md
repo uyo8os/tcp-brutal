@@ -4,7 +4,11 @@ TCP Brutal 是 [Hysteria](https://hysteria.network/) 的 Brutal 拥塞控制算�
 
 [安装和地址规则](#快速开始) · [开关速查](#brutalctl-开关速查) · [升级与回滚](RELEASE.zh.md) · [English](README.md)
 
-## v2.0.20 正式版
+## v2.0.21 正式版
+
+优化少量尾包连续丢失时的恢复。在满足 SACK 保护条件且只剩 1 至 3 个确认丢失的包时，前两次重试可提前，第三次起沿用 v2.0.20 的退避计算。发送速率和开关默认值保持不变。短时断网可能多重传，部分恢复时点仍可能多等。升级前请停止占用 brutal 模块的服务。[测试结果](https://github.com/uyo8os/tcp-brutal/blob/v2.0.21/bench/core21/early/README.zh.md)
+
+### v2.0.20 升级说明
 
 从 v2.0.18 升级后保留窗口保护，新增默认开启的队首恢复，移除选择性冗余和双重确认。模拟突发丢包时一组单线程吞吐比上游原版低 7.3%，不同线路收益有差异。只影响已使用 Brutal 的连接，运行时切换不需要重启或修改 sysctl。线上安装脚本默认仍获取已发布的正式版。详见[本次实测](bench/core20/final/README.zh.md)。
 
