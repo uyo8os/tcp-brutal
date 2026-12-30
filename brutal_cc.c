@@ -377,9 +377,12 @@ static void brutal_sack_timeout(struct sock *sk)
 {
     struct inet_connection_sock *icsk = inet_csk(sk);
     const struct tcp_sock *tp = tcp_sk(sk);
-    const struct brutal *ca = inet_csk_ca(sk);
+    struct brutal *ca = inet_csk_ca(sk);
     u32 base, holes, quiet;
     bool recent;
+
+    if (icsk->icsk_retransmits <= 1)
+        ca->tail_advanced = 0;
 
     if (icsk->icsk_ca_state != TCP_CA_Loss || !icsk->icsk_retransmits ||
         icsk->icsk_retransmits > 16 || !icsk->icsk_backoff ||
@@ -398,12 +401,29 @@ static void brutal_sack_timeout(struct sock *sk)
         return;
 
     base = max_t(u32, __tcp_set_rto(tp), tcp_rto_min(sk));
-    // A stale SACK map can survive a complete outage. Require inbound
-    // traffic within the current RTO for either extra concession; after
-    // a silent interval use the original backoff limits.
+    // Old SACKs alone never extend the retry count.
     quiet = tcp_jiffies32 - tp->rcv_tstamp;
     recent = quiet < icsk->icsk_rto;
 
+    // At a drained tail, lost retransmissions can leave no further ACKs.
+    // Advance at most two already scheduled retries. If silence persists,
+    // let Linux double once at the fourth cap to repay the time borrowed.
+    if (holes <= 3 && tp->sacked_out >= 64 && tp->lost_out == holes &&
+        tp->write_seq == tp->snd_nxt && !recent)
+    {
+        if (icsk->icsk_retransmits == 4 && ca->tail_advanced)
+            return;
+
+        if (icsk->icsk_retransmits <= 2 && quiet < 4U * HZ &&
+            quiet <= 4U * base && icsk->icsk_rto <= 2U * base)
+        {
+            u32 early = max_t(u32, (base + 1) / 2, tcp_rto_min(sk));
+
+            if (early < min(base, icsk->icsk_rto))
+                ca->tail_advanced = 1;
+            base = early;
+        }
+    }
     // A few confirmed holes in an almost complete flight should not
     // pay twice the estimated RTO on every early retry. Linux doubles
     // after this callback. Keep its socket minimum and retry counters.

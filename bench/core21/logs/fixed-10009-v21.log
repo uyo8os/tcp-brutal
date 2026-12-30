@@ -1,0 +1,63 @@
+[    0.000282] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+MODULE 469f2754752e76b3ba22fd94799c2dd6256ef7086aa8542a5086e05e2c04ae5c /v21.ko
+MEM 16467 21959 32934
+cpu  1 0 67 43 0 0 0 0 0 0
+cpu0 1 0 45 18 0 0 0 0 0 0
+cpu1 0 0 22 24 0 0 0 0 0 0
+0
+CASE v21 1550
+ms=210 retry=3 out=138 sack=135 rto=1004000 backoff=0 thresh=2147483647
+ms=1233 retry=4 out=138 sack=135 rto=2008000 backoff=1 thresh=2147483647
+ms=3254 retry=5 out=138 sack=135 rto=1008000 backoff=2 thresh=2147483647
+release_ms=1552 delivery_ms=1902 first_ms=3454
+ms=3455 retry=7 out=137 sack=135 rto=856000 backoff=0 thresh=2147483647
+DONE retries=7
+CASE v21 2600
+ms=210 retry=3 out=138 sack=135 rto=564000 backoff=0 thresh=2147483647
+ms=792 retry=4 out=138 sack=135 rto=1128000 backoff=1 thresh=2147483647
+ms=1945 retry=5 out=138 sack=135 rto=568000 backoff=2 thresh=2147483647
+ms=2529 retry=6 out=138 sack=135 rto=1128000 backoff=3 thresh=2147483647
+release_ms=2602 delivery_ms=119 first_ms=2721
+ms=2721 retry=8 out=137 sack=135 rto=524000 backoff=0 thresh=2147483647
+DONE retries=8
+CASE v21 3600
+ms=202 retry=3 out=138 sack=48 rto=564000 backoff=0 thresh=2147483647
+ms=796 retry=4 out=138 sack=135 rto=1128000 backoff=1 thresh=2147483647
+ms=1949 retry=5 out=138 sack=135 rto=568000 backoff=2 thresh=2147483647
+ms=2520 retry=6 out=138 sack=135 rto=1128000 backoff=3 thresh=2147483647
+ms=3677 retry=7 out=138 sack=135 rto=1128000 backoff=4 thresh=2147483647
+release_ms=3601 delivery_ms=272 first_ms=3873
+ms=3880 retry=9 out=137 sack=135 rto=524000 backoff=0 thresh=2147483647
+DONE retries=9
+CASE v21 4500
+ms=209 retry=3 out=138 sack=135 rto=564000 backoff=0 thresh=2147483647
+ms=799 retry=4 out=138 sack=135 rto=1128000 backoff=1 thresh=2147483647
+ms=1952 retry=5 out=138 sack=135 rto=568000 backoff=2 thresh=2147483647
+ms=2529 retry=6 out=138 sack=135 rto=1128000 backoff=3 thresh=2147483647
+ms=3671 retry=7 out=138 sack=135 rto=1128000 backoff=4 thresh=2147483647
+ms=4834 retry=8 out=138 sack=135 rto=2256000 backoff=5 thresh=2147483647
+release_ms=4500 delivery_ms=526 first_ms=5026
+ms=5038 retry=10 out=137 sack=135 rto=524000 backoff=0 thresh=2147483647
+DONE retries=10
+CASE v21 2
+ms=206 retry=3 out=138 sack=132 rto=564000 backoff=0 thresh=2147483647
+CUT retries=3 ms=217
+ms=793 retry=4 out=138 sack=135 rto=1128000 backoff=1 thresh=2147483647
+ms=1947 retry=5 out=138 sack=135 rto=568000 backoff=2 thresh=2147483647
+ms=2518 retry=6 out=138 sack=135 rto=1128000 backoff=3 thresh=2147483647
+ms=3676 retry=7 out=138 sack=135 rto=1128000 backoff=4 thresh=2147483647
+ms=4826 retry=8 out=138 sack=135 rto=2256000 backoff=5 thresh=2147483647
+ms=7290 retry=9 out=138 sack=135 rto=1128000 backoff=6 thresh=2147483647
+ms=8440 retry=10 out=138 sack=135 rto=1128000 backoff=7 thresh=2147483647
+ms=9595 retry=11 out=138 sack=135 rto=2000000 backoff=8 thresh=2147483647
+ms=11613 retry=12 out=138 sack=135 rto=2000000 backoff=9 thresh=2147483647
+ms=13628 retry=13 out=138 sack=135 rto=2000000 backoff=10 thresh=2147483647
+ms=15636 retry=14 out=138 sack=135 rto=2000000 backoff=11 thresh=2147483647
+ms=17652 retry=15 out=138 sack=135 rto=4000000 backoff=12 thresh=2147483647
+ms=21881 retry=16 out=138 sack=135 rto=4000000 backoff=13 thresh=2147483647
+ms=25972 retry=17 out=138 sack=135 rto=8000000 backoff=14 thresh=2147483647
+ms=34169 retry=18 out=138 sack=135 rto=16000000 backoff=15 thresh=2147483647
+ms=50297 retry=19 out=138 sack=135 rto=32000000 backoff=16 thresh=2147483647
+OFFLINE retries=19
+COMPLETE
+[   81.048846] reboot: Power down

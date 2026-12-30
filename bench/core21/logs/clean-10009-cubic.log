@@ -1,0 +1,64 @@
+[    0.000388] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+MEM 22584 30114 45168
+cpu  0 0 73 42 0 0 0 0 0 0
+cpu0 0 0 48 18 0 0 0 0 0 0
+cpu1 0 0 25 24 0 0 0 0 0 0
+0
+START clean 10009 cubic
+cpu  8 0 185 3486 0 0 890 0 0 0
+cpu0 6 0 117 1708 0 0 466 0 0 0
+cpu1 2 0 68 1777 0 0 423 0 0 0
+TRACE R ms=12 wnd=67107840 thresh=67107416 mss=1448 scale=10 rmem=0 txmem=0 unsent=0 sacked=0
+TRACE R ms=1027 wnd=82836480 thresh=82836057 mss=1448 scale=10 rmem=96256 txmem=0 unsent=0 sacked=0
+TRACE R ms=2023 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=73640 txmem=0 unsent=0 sacked=0
+TRACE R ms=3047 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=196856 txmem=0 unsent=0 sacked=0
+TRACE R ms=4040 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=434600 txmem=0 unsent=0 sacked=0
+TRACE R ms=5016 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=293112 txmem=0 unsent=0 sacked=0
+TRACE R ms=6040 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=522168 txmem=0 unsent=0 sacked=0
+TRACE R ms=7006 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=5240 txmem=0 unsent=0 sacked=0
+TRACE R ms=8042 wnd=82836480 thresh=82837504 mss=1448 scale=10 rmem=145832 txmem=0 unsent=0 sacked=0
+TRACE R ms=9040 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=243536 txmem=0 unsent=0 sacked=0
+TRACE R ms=10036 wnd=82836480 thresh=82837504 mss=1448 scale=10 rmem=12814392 txmem=0 unsent=0 sacked=0
+TRACE R ms=11010 wnd=82691072 thresh=82837504 mss=1448 scale=10 rmem=458112 txmem=0 unsent=0 sacked=0
+TRACE R ms=12006 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=158312 txmem=0 unsent=0 sacked=0
+TRACE R ms=13026 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=117424 txmem=0 unsent=0 sacked=0
+TRACE R ms=14051 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=96256 txmem=0 unsent=0 sacked=0
+TRACE R ms=15024 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=96256 txmem=0 unsent=0 sacked=0
+TRACE R ms=16005 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=75984 txmem=0 unsent=0 sacked=0
+TRACE R ms=17045 wnd=82740224 thresh=82837504 mss=1448 scale=10 rmem=167896 txmem=0 unsent=0 sacked=0
+TRACE R ms=18033 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=118872 txmem=0 unsent=0 sacked=0
+TRACE R ms=19026 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=35096 txmem=0 unsent=0 sacked=0
+TRACE R ms=20045 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=128456 txmem=0 unsent=0 sacked=0
+TRACE R ms=21022 wnd=82835456 thresh=82837504 mss=1448 scale=10 rmem=506792 txmem=0 unsent=0 sacked=0
+TRACE R ms=22000 wnd=82837504 thresh=82837504 mss=1448 scale=10 rmem=43784 txmem=0 unsent=0 sacked=0
+halfsec=0 longsec=0 bins=83050040,87427344,88222296,89266304,88815976,90279904,80896864,77704024,55093504,51836952,53577448,57081608,58073488,57780992,58089416,46554648,44974880,45688744,48228536,47537840 rb=134217728 pauses=0 stall_us=0 bytes=1310180808 gap=156210
+TRACE S ms=1 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=0 unsent=0 sacked=0
+TRACE S ms=1035 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89208448 unsent=80284528 sacked=0
+TRACE S ms=2015 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89254872 unsent=79635640 sacked=0
+TRACE S ms=3005 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89220808 unsent=78958736 sacked=0
+TRACE S ms=4021 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=88801928 unsent=78715264 sacked=0
+TRACE S ms=5001 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89368016 unsent=78623208 sacked=0
+TRACE S ms=6037 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89371696 unsent=78394936 sacked=0
+TRACE S ms=7045 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89193440 unsent=78190400 sacked=0
+TRACE S ms=8040 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89504896 unsent=78204816 sacked=0
+TRACE S ms=9041 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89148832 unsent=77757728 sacked=0
+TRACE S ms=10053 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89530688 unsent=70892856 sacked=6119
+TRACE S ms=11015 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89324088 unsent=80740248 sacked=0
+TRACE S ms=12020 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89190000 unsent=82522760 sacked=0
+TRACE S ms=13013 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89166296 unsent=82377840 sacked=0
+TRACE S ms=14037 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89361512 unsent=82278216 sacked=0
+TRACE S ms=15014 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89193184 unsent=82095680 sacked=0
+TRACE S ms=16007 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89359976 unsent=82019072 sacked=0
+TRACE S ms=17045 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89472656 unsent=82035768 sacked=0
+TRACE S ms=18043 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89201712 unsent=81763792 sacked=0
+TRACE S ms=19041 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89480304 unsent=83687320 sacked=0
+TRACE S ms=20020 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89115048 unsent=83223872 sacked=0
+TRACE S ms=21006 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89395952 unsent=83245312 sacked=0
+TRACE S ms=22047 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89456104 unsent=83179208 sacked=0
+sack_span=112787 ack_ms=20 backoff=0 frozen_us=0 sb=134217728 sacked=9579 holes=26 blocked=0 flight=14534 rwnd_us=0 snd_us=0 dsack=0 rto=0 ver=0 rtt50=104434 rtt95=111921 retrans=438 sent=1310101168 samples=383 wnd=67107840 cwnd=3544
+qdisc netem 8001: root refcnt 3 limit 65536 delay 50ms rate 1Gbit seed 10009
+ Sent 1558573304 bytes 1029496 pkt (dropped 0, overlimits 0 requeues 0)
+PRESSURE s 0
+PRESSURE r 0
+COMPLETE
+[   24.518983] reboot: Power down

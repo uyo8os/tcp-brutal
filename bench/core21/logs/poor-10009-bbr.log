@@ -1,0 +1,170 @@
+[    0.000246] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+MEM 22587 30118 45174
+cpu  0 0 56 6 0 0 0 0 0 0
+cpu0 0 0 56 6 0 0 0 0 0 0
+0
+START poor 10009 bbr
+cpu  1 0 82 1228 0 0 36 0 0 0
+cpu0 1 0 82 1228 0 0 36 0 0 0
+TRACE R ms=12 wnd=67107840 thresh=67107416 mss=1448 scale=10 rmem=0 txmem=0 unsent=0 sacked=0
+TRACE R ms=1011 wnd=67408896 thresh=67408600 mss=1448 scale=10 rmem=3792 txmem=0 unsent=0 sacked=0
+TRACE R ms=2030 wnd=69491712 thresh=69490824 mss=1448 scale=10 rmem=69296 txmem=0 unsent=0 sacked=0
+TRACE R ms=3009 wnd=76256256 thresh=76255880 mss=1448 scale=10 rmem=1093704 txmem=0 unsent=0 sacked=0
+TRACE R ms=4015 wnd=79995904 thresh=81755564 mss=1448 scale=10 rmem=10512096 txmem=0 unsent=0 sacked=0
+TRACE R ms=5050 wnd=69948416 thresh=81755564 mss=1448 scale=10 rmem=30479336 txmem=0 unsent=0 sacked=0
+TRACE R ms=6003 wnd=76393472 thresh=81755564 mss=1448 scale=10 rmem=14851128 txmem=0 unsent=0 sacked=0
+TRACE R ms=7002 wnd=77345792 thresh=81755564 mss=1448 scale=10 rmem=9940352 txmem=0 unsent=0 sacked=0
+TRACE R ms=8054 wnd=79331328 thresh=81755564 mss=1448 scale=10 rmem=6262840 txmem=0 unsent=0 sacked=0
+TRACE R ms=9048 wnd=78357504 thresh=81755564 mss=1448 scale=10 rmem=8548504 txmem=0 unsent=0 sacked=0
+TRACE R ms=10025 wnd=77868032 thresh=81755564 mss=1448 scale=10 rmem=8125488 txmem=0 unsent=0 sacked=0
+TRACE R ms=11012 wnd=80848896 thresh=81755564 mss=1448 scale=10 rmem=6665584 txmem=0 unsent=0 sacked=0
+TRACE R ms=12049 wnd=80606208 thresh=81755564 mss=1448 scale=10 rmem=3774320 txmem=0 unsent=0 sacked=0
+halfsec=0 longsec=0 bins=8992080,31831384,45855264,36602544,27329552,25723720,21066952,17486048,16705576,12507824 rb=134217728 pauses=19 stall_us=4218298 bytes=244100944 gap=274632
+TRACE S ms=1 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=0 unsent=0 sacked=0
+TRACE S ms=1051 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89532768 unsent=88179280 sacked=0
+TRACE S ms=2034 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89480184 unsent=87696888 sacked=0
+TRACE S ms=3009 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89538608 unsent=86423208 sacked=297
+TRACE S ms=4051 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89489248 unsent=72419360 sacked=5313
+TRACE S ms=5045 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89512200 unsent=56149224 sacked=16115
+TRACE S ms=6038 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=88758928 unsent=66990256 sacked=9468
+TRACE S ms=7025 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89502544 unsent=64065928 sacked=12215
+TRACE S ms=8004 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89526616 unsent=75095192 sacked=5853
+TRACE S ms=9050 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89514984 unsent=74718448 sacked=6154
+TRACE S ms=10048 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89511960 unsent=77802368 sacked=4298
+TRACE S ms=11047 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89488056 unsent=79330112 sacked=3615
+TRACE S ms=12042 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=89535040 unsent=79473984 sacked=4046
+sack_span=230085 ack_ms=52 backoff=0 frozen_us=0 sb=134217728 sacked=20429 holes=182 blocked=0 flight=24256 rwnd_us=0 snd_us=0 dsack=0 rto=0 ver=0 rtt50=202837 rtt95=203512 retrans=8903 sent=258553432 samples=182 wnd=67107840 cwnd=4
+qdisc netem 8001: root refcnt 2 limit 65536 delay 100ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 1Gbit seed 10009
+ Sent 262355348 bytes 173308 pkt (dropped 9158, overlimits 0 requeues 0)
+PRESSURE s 0
+PRESSURE r 0
+TAIL seg=1 elapsed=250826 outstanding=10 sacked=0 lost=0 backoff=0 rto=604000 unsent=6221040
+TAIL seg=1 elapsed=503607 outstanding=29 sacked=8 lost=3 backoff=0 rto=564000 unsent=6186288
+TAIL seg=1 elapsed=756886 outstanding=35 sacked=0 lost=0 backoff=0 rto=524000 unsent=6128368
+TAIL seg=1 elapsed=1009187 outstanding=70 sacked=0 lost=0 backoff=0 rto=492000 unsent=6024112
+TAIL seg=1 elapsed=1261320 outstanding=168 sacked=62 lost=1 backoff=0 rto=472000 unsent=5831528
+TAIL seg=1 elapsed=1514865 outstanding=253 sacked=88 lost=16 backoff=0 rto=472000 unsent=5594056
+TAIL seg=1 elapsed=1766762 outstanding=352 sacked=168 lost=10 backoff=0 rto=452000 unsent=5266808
+TAIL seg=1 elapsed=2019223 outstanding=266 sacked=0 lost=0 backoff=0 rto=432000 unsent=4786072
+TAIL seg=1 elapsed=2271159 outstanding=284 sacked=4 lost=5 backoff=0 rto=424000 unsent=4289408
+TAIL seg=1 elapsed=2523725 outstanding=524 sacked=260 lost=40 backoff=0 rto=424000 unsent=3886864
+TAIL seg=1 elapsed=2776658 outstanding=747 sacked=376 lost=10 backoff=0 rto=424000 unsent=3242504
+TAIL seg=1 elapsed=3028831 outstanding=579 sacked=313 lost=34 backoff=0 rto=420000 unsent=2750184
+TAIL seg=1 elapsed=3281367 outstanding=326 sacked=62 lost=6 backoff=0 rto=416000 unsent=2281032
+TAIL seg=1 elapsed=3534515 outstanding=383 sacked=139 lost=4 backoff=0 rto=412000 unsent=1835048
+TAIL seg=1 elapsed=3787162 outstanding=457 sacked=151 lost=5 backoff=0 rto=412000 unsent=1293496
+TAIL seg=1 elapsed=4040065 outstanding=288 sacked=9 lost=3 backoff=0 rto=412000 unsent=795384
+TAIL seg=1 elapsed=4292288 outstanding=276 sacked=0 lost=0 backoff=0 rto=408000 unsent=303064
+TAIL seg=1 elapsed=4544183 outstanding=382 sacked=229 lost=15 backoff=0 rto=408000 unsent=0
+SEG id=1 first=201107 gap=256533 total=4671712
+TAIL seg=2 elapsed=250237 outstanding=262 sacked=0 lost=0 backoff=0 rto=408000 unsent=5775056
+TAIL seg=2 elapsed=502651 outstanding=296 sacked=38 lost=16 backoff=0 rto=408000 unsent=5334864
+TAIL seg=2 elapsed=755252 outstanding=584 sacked=328 lost=15 backoff=0 rto=408000 unsent=4913496
+TAIL seg=2 elapsed=1007493 outstanding=504 sacked=221 lost=5 backoff=0 rto=408000 unsent=4418280
+TAIL seg=2 elapsed=1259854 outstanding=536 sacked=252 lost=4 backoff=0 rto=408000 unsent=3925960
+TAIL seg=2 elapsed=1512339 outstanding=437 sacked=178 lost=11 backoff=0 rto=408000 unsent=3479976
+TAIL seg=2 elapsed=1764905 outstanding=646 sacked=386 lost=4 backoff=0 rto=408000 unsent=3019512
+TAIL seg=2 elapsed=2018095 outstanding=436 sacked=190 lost=18 backoff=0 rto=408000 unsent=2605384
+TAIL seg=2 elapsed=2271419 outstanding=471 sacked=213 lost=10 backoff=0 rto=404000 unsent=2173880
+TAIL seg=2 elapsed=2524649 outstanding=400 sacked=126 lost=16 backoff=0 rto=404000 unsent=1707624
+TAIL seg=2 elapsed=2776885 outstanding=455 sacked=180 lost=3 backoff=0 rto=408000 unsent=1226888
+TAIL seg=2 elapsed=3029284 outstanding=460 sacked=191 lost=8 backoff=0 rto=404000 unsent=756288
+TAIL seg=2 elapsed=3281372 outstanding=296 sacked=24 lost=4 backoff=0 rto=404000 unsent=278448
+TAIL seg=2 elapsed=3534875 outstanding=389 sacked=245 lost=15 backoff=0 rto=404000 unsent=0
+TAIL seg=2 elapsed=3788111 outstanding=103 sacked=86 lost=17 backoff=0 rto=408000 unsent=0
+SEG id=2 first=200270 gap=355173 total=3986693
+TAIL seg=3 elapsed=250223 outstanding=246 sacked=0 lost=0 backoff=0 rto=404000 unsent=5815600
+TAIL seg=3 elapsed=502952 outstanding=329 sacked=83 lost=2 backoff=0 rto=404000 unsent=5388440
+TAIL seg=3 elapsed=755573 outstanding=451 sacked=209 lost=6 backoff=0 rto=404000 unsent=4977208
+TAIL seg=3 elapsed=1008839 outstanding=442 sacked=197 lost=25 backoff=0 rto=404000 unsent=4574664
+TAIL seg=3 elapsed=1262357 outstanding=343 sacked=92 lost=3 backoff=0 rto=404000 unsent=4128680
+TAIL seg=3 elapsed=1515394 outstanding=482 sacked=236 lost=4 backoff=0 rto=404000 unsent=3691384
+TAIL seg=3 elapsed=1767914 outstanding=388 sacked=160 lost=13 backoff=0 rto=404000 unsent=3301872
+TAIL seg=3 elapsed=2019886 outstanding=404 sacked=172 lost=4 backoff=0 rto=404000 unsent=2884848
+TAIL seg=3 elapsed=2271949 outstanding=296 sacked=66 lost=4 backoff=0 rto=408000 unsent=2485200
+TAIL seg=3 elapsed=2525348 outstanding=376 sacked=150 lost=4 backoff=0 rto=404000 unsent=2088448
+TAIL seg=3 elapsed=2779516 outstanding=433 sacked=212 lost=3 backoff=0 rto=404000 unsent=1685904
+TAIL seg=3 elapsed=3031992 outstanding=450 sacked=218 lost=14 backoff=0 rto=404000 unsent=1303632
+TAIL seg=3 elapsed=3284112 outstanding=460 sacked=199 lost=35 backoff=0 rto=404000 unsent=895296
+TAIL seg=3 elapsed=3538101 outstanding=422 sacked=199 lost=19 backoff=0 rto=404000 unsent=527504
+TAIL seg=3 elapsed=3791279 outstanding=166 sacked=121 lost=25 backoff=0 rto=404000 unsent=426144
+TAIL seg=3 elapsed=4043504 outstanding=102 sacked=63 lost=21 backoff=0 rto=404000 unsent=400080
+TAIL seg=3 elapsed=4295903 outstanding=276 sacked=63 lost=4 backoff=0 rto=404000 unsent=25048
+TAIL seg=3 elapsed=4548581 outstanding=110 sacked=106 lost=4 backoff=0 rto=404000 unsent=0
+SEG id=3 first=201831 gap=390381 total=4700059
+TAIL seg=4 elapsed=250996 outstanding=220 sacked=6 lost=1 backoff=0 rto=404000 unsent=5889448
+TAIL seg=4 elapsed=503314 outstanding=375 sacked=165 lost=3 backoff=0 rto=404000 unsent=5579576
+TAIL seg=4 elapsed=756162 outstanding=343 sacked=138 lost=14 backoff=0 rto=404000 unsent=5207440
+TAIL seg=4 elapsed=1008835 outstanding=609 sacked=390 lost=5 backoff=0 rto=404000 unsent=4816480
+TAIL seg=4 elapsed=1261517 outstanding=375 sacked=160 lost=9 backoff=0 rto=404000 unsent=4448688
+TAIL seg=4 elapsed=1514624 outstanding=348 sacked=144 lost=6 backoff=0 rto=404000 unsent=4095376
+TAIL seg=4 elapsed=1766764 outstanding=295 sacked=96 lost=5 backoff=0 rto=404000 unsent=3742064
+TAIL seg=4 elapsed=2019477 outstanding=272 sacked=55 lost=4 backoff=0 rto=404000 unsent=3361240
+TAIL seg=4 elapsed=2272457 outstanding=280 sacked=79 lost=3 backoff=0 rto=404000 unsent=3016616
+TAIL seg=4 elapsed=2525592 outstanding=264 sacked=73 lost=3 backoff=0 rto=408000 unsent=2671992
+TAIL seg=4 elapsed=2777636 outstanding=363 sacked=168 lost=29 backoff=0 rto=408000 unsent=2362120
+TAIL seg=4 elapsed=3030434 outstanding=361 sacked=170 lost=29 backoff=0 rto=408000 unsent=2060936
+TAIL seg=4 elapsed=3283140 outstanding=210 sacked=21 lost=6 backoff=0 rto=404000 unsent=1732240
+TAIL seg=4 elapsed=3535342 outstanding=294 sacked=100 lost=10 backoff=0 rto=408000 unsent=1393408
+TAIL seg=4 elapsed=3787373 outstanding=534 sacked=331 lost=17 backoff=0 rto=404000 unsent=1045888
+TAIL seg=4 elapsed=4039671 outstanding=296 sacked=94 lost=30 backoff=0 rto=404000 unsent=747600
+TAIL seg=4 elapsed=4292817 outstanding=525 sacked=331 lost=10 backoff=0 rto=404000 unsent=411664
+TAIL seg=4 elapsed=4545679 outstanding=310 sacked=111 lost=7 backoff=0 rto=404000 unsent=75728
+TAIL seg=4 elapsed=4798590 outstanding=251 sacked=231 lost=11 backoff=0 rto=404000 unsent=0
+SEG id=4 first=201857 gap=356721 total=4956889
+TAIL seg=5 elapsed=250562 outstanding=196 sacked=0 lost=0 backoff=0 rto=404000 unsent=5899584
+TAIL seg=5 elapsed=504091 outstanding=319 sacked=147 lost=22 backoff=0 rto=404000 unsent=5628808
+TAIL seg=5 elapsed=755872 outstanding=242 sacked=53 lost=5 backoff=0 rto=404000 unsent=5294320
+TAIL seg=5 elapsed=1009268 outstanding=391 sacked=200 lost=11 backoff=0 rto=404000 unsent=4990240
+TAIL seg=5 elapsed=1261184 outstanding=375 sacked=178 lost=5 backoff=0 rto=404000 unsent=4648512
+TAIL seg=5 elapsed=1513123 outstanding=208 sacked=15 lost=4 backoff=0 rto=404000 unsent=4305336
+TAIL seg=5 elapsed=1765349 outstanding=362 sacked=166 lost=8 backoff=0 rto=404000 unsent=3992568
+TAIL seg=5 elapsed=2017472 outstanding=308 sacked=128 lost=16 backoff=0 rto=404000 unsent=3691384
+TAIL seg=5 elapsed=2269188 outstanding=312 sacked=130 lost=8 backoff=0 rto=404000 unsent=3381512
+TAIL seg=5 elapsed=2522149 outstanding=324 sacked=142 lost=8 backoff=0 rto=404000 unsent=3065848
+TAIL seg=5 elapsed=2774857 outstanding=195 sacked=11 lost=12 backoff=0 rto=404000 unsent=2755976
+TAIL seg=5 elapsed=3026700 outstanding=373 sacked=191 lost=16 backoff=0 rto=404000 unsent=2460584
+TAIL seg=5 elapsed=3279101 outstanding=229 sacked=5 lost=5 backoff=0 rto=404000 unsent=2072520
+TAIL seg=5 elapsed=3531302 outstanding=405 sacked=220 lost=11 backoff=0 rto=404000 unsent=1794504
+TAIL seg=5 elapsed=3783401 outstanding=294 sacked=99 lost=3 backoff=0 rto=404000 unsent=1444088
+TAIL seg=5 elapsed=4037008 outstanding=345 sacked=148 lost=29 backoff=0 rto=404000 unsent=1134216
+TAIL seg=5 elapsed=4289323 outstanding=330 sacked=138 lost=12 backoff=0 rto=404000 unsent=812760
+TAIL seg=5 elapsed=4541845 outstanding=134 sacked=107 lost=5 backoff=0 rto=408000 unsent=714296
+TAIL seg=5 elapsed=4795238 outstanding=164 sacked=129 lost=1 backoff=0 rto=404000 unsent=665064
+TAIL seg=5 elapsed=5047475 outstanding=210 sacked=0 lost=0 backoff=0 rto=404000 unsent=294376
+TAIL seg=5 elapsed=5299518 outstanding=245 sacked=73 lost=24 backoff=0 rto=404000 unsent=0
+TAIL seg=5 elapsed=5552518 outstanding=226 sacked=224 lost=2 backoff=0 rto=404000 unsent=0
+TAIL seg=5 elapsed=5805087 outstanding=225 sacked=224 lost=1 backoff=0 rto=404000 unsent=0
+TAIL seg=5 elapsed=6057685 outstanding=225 sacked=224 lost=1 backoff=0 rto=404000 unsent=0
+TAIL seg=5 elapsed=6309949 outstanding=225 sacked=224 lost=1 backoff=1 rto=808000 unsent=0
+TAIL seg=5 elapsed=6562662 outstanding=225 sacked=224 lost=1 backoff=1 rto=808000 unsent=0
+TAIL seg=5 elapsed=6815844 outstanding=225 sacked=224 lost=1 backoff=1 rto=808000 unsent=0
+TAIL seg=5 elapsed=7068119 outstanding=225 sacked=224 lost=1 backoff=2 rto=1616000 unsent=0
+TAIL seg=5 elapsed=7320804 outstanding=225 sacked=224 lost=1 backoff=2 rto=1616000 unsent=0
+TAIL seg=5 elapsed=7573983 outstanding=225 sacked=224 lost=1 backoff=2 rto=1616000 unsent=0
+TAIL seg=5 elapsed=7826676 outstanding=225 sacked=224 lost=1 backoff=2 rto=1616000 unsent=0
+TAIL seg=5 elapsed=8078596 outstanding=225 sacked=224 lost=1 backoff=2 rto=1616000 unsent=0
+TAIL seg=5 elapsed=8331085 outstanding=225 sacked=224 lost=1 backoff=2 rto=1616000 unsent=0
+TAIL seg=5 elapsed=8583341 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=8836050 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=9089886 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=9342226 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=9594752 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=9847081 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=10100411 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=10354266 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=10606993 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=10860296 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=11114417 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=11367369 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=11619851 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+TAIL seg=5 elapsed=11873370 outstanding=225 sacked=224 lost=1 backoff=3 rto=3232000 unsent=0
+SEG id=5 first=202199 gap=6440915 total=12109843
+SEG id=6 first=201499 gap=299655 total=5046025
+VIDEO start=4671712 p95=12109843 max=12109843 events=5 stall=20804192
+qdisc netem 8003: root refcnt 2 limit 65536 delay 100ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 1Gbit seed 10009
+ Sent 39209952 bytes 25908 pkt (dropped 1413, overlimits 0 requeues 0)
+PRESSURE s 0
+PRESSURE r 0
+COMPLETE
+[   51.027983] reboot: Power down

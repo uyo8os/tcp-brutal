@@ -12,7 +12,7 @@
 
 #define BRUTAL_VERSION_MAJOR 2
 #define BRUTAL_VERSION_MINOR 0
-#define BRUTAL_VERSION_PATCH 20
+#define BRUTAL_VERSION_PATCH 21
 #define BRUTAL_VERSION ((BRUTAL_VERSION_MAJOR << 16) | (BRUTAL_VERSION_MINOR << 8) | BRUTAL_VERSION_PATCH)
 
 #define TCP_BRUTAL_PARAMS 23301  // setsockopt/getsockopt: struct brutal_params
@@ -71,6 +71,7 @@ struct brutal
     u8 pressure; // percentage of reduction from configured rate
     u8 burst;    // capped at 128 segments
     u8 tail_flags;
+    u8 tail_advanced; // Current RTO episode borrowed a shorter retry interval.
     u32 epoch;
     u32 last_una;
     u32 progress_us;

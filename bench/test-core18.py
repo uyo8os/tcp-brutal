@@ -41,7 +41,7 @@ typedef uint8_t u8;
 static bool sack_recovery = true;
 #define HZ 1000U
 #define tcp_jiffies32 5000U
-struct brutal { u8 tail_flags; };
+struct brutal { u8 tail_flags, tail_advanced; };
 struct sock {
     struct brutal ca;
     u32 icsk_backoff,icsk_rto,is_sack_reneg,srtt_us,rcv_tstamp;
@@ -132,6 +132,23 @@ int main(void) {
     d.sacked_out=0;
     STAGE(5000,600,600);
     d.packets_out=218;d.sacked_out=215;d.lost_out=3;
+    d.icsk_retransmits=1;
+    STAGE(600,600,200);
+    STAGE(1201,600,300);
+    STAGE(1200,1200,300);
+    d.write_seq=1;
+    STAGE(600,600,300);
+    d.write_seq=0;
+    d.icsk_retransmits=2;
+    STAGE(1000,400,200);
+    d.icsk_retransmits=3;
+    STAGE(1200,400,300);
+    d.icsk_retransmits=4;
+    STAGE(1600,600,300);
+    d.ca.tail_advanced=1;
+    STAGE(1600,600,600);
+    STAGE(200,600,200);
+    d.ca.tail_advanced=0;
     d.icsk_retransmits=6;
     STAGE(599,600,200);
     STAGE(600,600,300);
