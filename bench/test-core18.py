@@ -41,7 +41,7 @@ typedef uint8_t u8;
 static bool sack_recovery = true;
 #define HZ 1000U
 #define tcp_jiffies32 5000U
-struct brutal { u8 tail_flags, tail_advanced; };
+struct brutal { u8 tail_flags; };
 struct sock {
     struct brutal ca;
     u32 icsk_backoff,icsk_rto,is_sack_reneg,srtt_us,rcv_tstamp;
@@ -145,10 +145,11 @@ int main(void) {
     STAGE(1200,400,300);
     d.icsk_retransmits=4;
     STAGE(1600,600,300);
-    d.ca.tail_advanced=1;
-    STAGE(1600,600,600);
     STAGE(200,600,200);
-    d.ca.tail_advanced=0;
+    // Early caps must not trigger a longer fourth interval.
+    d.icsk_retransmits=5;
+    STAGE(2000,600,300);
+    STAGE(200,600,200);
     d.icsk_retransmits=6;
     STAGE(599,600,200);
     STAGE(600,600,300);

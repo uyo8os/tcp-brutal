@@ -1,0 +1,55 @@
+[    0.000240] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+MODULE 3e9eb6e87a0fc68bb8f3b2757af0c9538e9fc5adb4f19fdeb55735caed8d117c /v20.ko
+MEM 22587 30118 45174
+cpu  1 0 62 7 0 0 0 0 0 0
+cpu0 1 0 62 7 0 0 0 0 0 0
+0
+START normal 10427 v20
+cpu  7 0 132 803 0 0 443 0 0 0
+cpu0 7 0 132 803 0 0 443 0 0 0
+TRACE R ms=17 wnd=67107840 thresh=67107416 mss=1448 scale=10 rmem=0 txmem=0 unsent=0 sacked=0
+TRACE R ms=1031 wnd=78573568 thresh=79030248 mss=1448 scale=10 rmem=14199608 txmem=0 unsent=0 sacked=0
+TRACE R ms=2046 wnd=77684736 thresh=79148046 mss=1448 scale=10 rmem=8378328 txmem=0 unsent=0 sacked=0
+TRACE R ms=3023 wnd=78105600 thresh=79148046 mss=1448 scale=10 rmem=7852784 txmem=0 unsent=0 sacked=0
+TRACE R ms=4045 wnd=78055424 thresh=79148046 mss=1448 scale=10 rmem=8084736 txmem=0 unsent=0 sacked=0
+TRACE R ms=5013 wnd=77715456 thresh=79186257 mss=1448 scale=10 rmem=8343576 txmem=0 unsent=0 sacked=0
+TRACE R ms=6034 wnd=77428736 thresh=79456017 mss=1448 scale=10 rmem=8831064 txmem=0 unsent=0 sacked=0
+TRACE R ms=7048 wnd=77624320 thresh=79456017 mss=1448 scale=10 rmem=8661376 txmem=0 unsent=0 sacked=0
+TRACE R ms=8004 wnd=78146560 thresh=79456017 mss=1448 scale=10 rmem=7668272 txmem=0 unsent=0 sacked=0
+TRACE R ms=9011 wnd=75261952 thresh=79456017 mss=1448 scale=10 rmem=14188024 txmem=0 unsent=0 sacked=0
+TRACE R ms=10034 wnd=77702144 thresh=79456017 mss=1448 scale=10 rmem=15172096 txmem=0 unsent=0 sacked=0
+TRACE R ms=11053 wnd=77842432 thresh=79456017 mss=1448 scale=10 rmem=8161824 txmem=0 unsent=0 sacked=0
+TRACE R ms=12012 wnd=78282752 thresh=79456017 mss=1448 scale=10 rmem=13104800 txmem=0 unsent=0 sacked=0
+halfsec=0 longsec=0 bins=67953192,70213520,63426744,78451192,70203384,64906600,67979256,75311928,64751664,71636904 rb=134217728 pauses=0 stall_us=0 bytes=694834384 gap=112193
+TRACE S ms=1 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=0 unsent=0 sacked=0
+TRACE S ms=1033 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=17652000 unsent=815088 sacked=6887
+TRACE S ms=2004 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=20238576 unsent=937592 sacked=7538
+TRACE S ms=3029 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=15991336 unsent=896576 sacked=4915
+TRACE S ms=4049 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=16187168 unsent=901544 sacked=4860
+TRACE S ms=5023 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=15636968 unsent=966408 sacked=4881
+TRACE S ms=6005 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=20322392 unsent=779656 sacked=7852
+TRACE S ms=7024 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=16263584 unsent=999280 sacked=5054
+TRACE S ms=8041 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=16503784 unsent=956008 sacked=4978
+TRACE S ms=9012 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=17817728 unsent=1013352 sacked=7517
+TRACE S ms=10034 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=19194376 unsent=889880 sacked=7530
+TRACE S ms=11002 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=15571320 unsent=889584 sacked=4618
+TRACE S ms=12022 wnd=67107840 thresh=64088 mss=1448 scale=7 rmem=0 txmem=18477344 unsent=1037656 sacked=6752
+sack_span=102762 ack_ms=4 backoff=0 frozen_us=0 sb=134217728 sacked=10425 holes=196 blocked=0 flight=15474 rwnd_us=0 snd_us=0 dsack=0 rto=0 ver=20014 rtt50=102566 rtt95=103619 retrans=4849 sent=704363672 samples=196 wnd=67107840 cwnd=17081
+qdisc netem 8001: root refcnt 2 limit 65536 delay 50ms loss 1% rate 1Gbit seed 10427
+ Sent 949595610 bytes 627233 pkt (dropped 6318, overlimits 0 requeues 0)
+PRESSURE s 0
+PRESSURE r 0
+SEG id=1 first=103320 gap=104566 total=309878
+SEG id=2 first=101971 gap=106210 total=310446
+SEG id=3 first=101851 gap=107081 total=377570
+TAIL seg=3 elapsed=251499 outstanding=1493 sacked=1491 lost=2 backoff=0 rto=304000 unsent=0
+SEG id=4 first=103585 gap=103225 total=325966
+SEG id=5 first=102738 gap=102278 total=317583
+SEG id=6 first=103182 gap=103464 total=316102
+VIDEO start=309878 p95=377570 max=377570 events=0 stall=0
+qdisc netem 8003: root refcnt 2 limit 65536 delay 50ms loss 1% rate 1Gbit seed 10427
+ Sent 39209672 bytes 25904 pkt (dropped 240, overlimits 0 requeues 0)
+PRESSURE s 0
+PRESSURE r 0
+COMPLETE
+[   21.901448] reboot: Power down

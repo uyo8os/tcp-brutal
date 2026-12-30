@@ -71,7 +71,6 @@ struct brutal
     u8 pressure; // percentage of reduction from configured rate
     u8 burst;    // capped at 128 segments
     u8 tail_flags;
-    u8 tail_advanced; // Current RTO episode borrowed a shorter retry interval.
     u32 epoch;
     u32 last_una;
     u32 progress_us;

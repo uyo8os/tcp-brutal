@@ -99,4 +99,6 @@ echo COMPLETE
 poweroff -f
 EOF
 find .|cpio -o -H newc >../fixed
-undefined
+cd /lab/test
+sed -i 's/for TAIL in 1550 2600 3600 4500 2/for TAIL in 1550 2250 3200 5200 5600 6400/' init
+find .|cpio -o -H newc >../late
