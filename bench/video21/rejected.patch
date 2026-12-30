@@ -1,0 +1,20 @@
+--- brutal_cc.c
++++ brutal_cc.c
+@@ -382 +382 @@
+-    bool recent;
++    bool recent, early_tail;
+@@ -405,2 +405,2 @@
+-    // A drained tail may stop generating ACKs when a retransmission is
+-    // lost. Allow the early cap on the first two quiet retries only.
++    // For bursts beyond three holes require a fully drained write queue
++    // and at least 31/32 SACKed. Only shorten the first two retries.
+@@ -408,4 +408,5 @@
+-    if (holes <= 3 && tp->sacked_out >= 64 && tp->lost_out == holes && quiet < 4U * HZ &&
+-        ((recent && icsk->icsk_retransmits <= 6) ||
+-         (!recent && icsk->icsk_retransmits <= 2 && tp->write_seq == tp->snd_nxt &&
+-          quiet <= 4U * base && icsk->icsk_rto <= 2U * base)))
++    early_tail = icsk->icsk_retransmits <= 2 && tp->write_seq == tp->snd_nxt &&
++                 quiet <= 4U * base && icsk->icsk_rto <= 2U * base;
++    if (tp->sacked_out >= 64 && tp->lost_out == holes && quiet < 4U * HZ &&
++        ((holes <= 3 && recent && icsk->icsk_retransmits <= 6) ||
++         (early_tail && (holes <= 3 || holes <= tp->packets_out / 32))))

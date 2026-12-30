@@ -1,0 +1,23 @@
+[    0.000251] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START video poor 10009 800
+MODULE 3041564ce41e9a5c24308db22b53ace27b96c95e1b07f6306ba7ff80cd86dea1 /video.ko
+SEG id=1 first=182775 gap=209129 idle=209129 total=2480102
+SEG id=2 first=182614 gap=195145 idle=0 total=1175484
+SEG id=3 first=183260 gap=184568 idle=0 total=995924
+SEG id=4 first=182543 gap=185095 idle=0 total=1327936
+SEG id=5 first=181697 gap=201778 idle=201778 total=1019047
+SEG id=6 first=184451 gap=186565 idle=0 total=1007819
+VIDEO start=2480103 max=2480102 events=0 stall=0
+TAIL seg=1 elapsed=251178 outstanding=435 sacked=418 lost=16 backoff=0 rto=404000 unsent=0
+TAIL seg=2 elapsed=251688 outstanding=21 sacked=11 lost=9 backoff=0 rto=388000 unsent=0
+TAIL seg=3 elapsed=251889 outstanding=2032 sacked=1903 lost=128 backoff=0 rto=396000 unsent=0
+TAIL seg=3 elapsed=502442 outstanding=611 sacked=608 lost=3 backoff=0 rto=388000 unsent=0
+TAIL seg=4 elapsed=252016 outstanding=1089 sacked=1078 lost=11 backoff=0 rto=384000 unsent=1288
+TAIL seg=4 elapsed=503405 outstanding=1 sacked=0 lost=0 backoff=0 rto=384000 unsent=0
+TAIL seg=5 elapsed=251306 outstanding=2118 sacked=1983 lost=134 backoff=0 rto=396000 unsent=0
+TAIL seg=5 elapsed=503577 outstanding=154 sacked=148 lost=6 backoff=0 rto=384000 unsent=0
+qdisc netem 8001: root refcnt 2 limit 2700 delay 90ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 270Mbit seed 10009
+ Sent 39211560 bytes 25928 pkt (dropped 1413, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[   10.917051] reboot: Power down

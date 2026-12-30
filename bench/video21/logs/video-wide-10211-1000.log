@@ -1,0 +1,30 @@
+[    0.000290] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START video wide 10211 1000
+MODULE 3041564ce41e9a5c24308db22b53ace27b96c95e1b07f6306ba7ff80cd86dea1 /video.ko
+SEG id=1 first=202698 gap=402793 idle=604453 total=829190
+SEG id=2 first=203187 gap=265747 idle=467497 total=748093
+SEG id=3 first=202611 gap=404050 idle=404050 total=680150
+SEG id=4 first=202303 gap=210092 idle=410902 total=651233
+SEG id=5 first=203161 gap=677492 idle=1284454 total=1609800
+SEG id=6 first=202867 gap=203532 idle=406829 total=893842
+VIDEO start=829190 max=1609800 events=0 stall=0
+TAIL seg=1 elapsed=252368 outstanding=4276 sacked=4099 lost=168 backoff=0 rto=608000 unsent=0
+TAIL seg=1 elapsed=504448 outstanding=4276 sacked=4229 lost=47 backoff=0 rto=608000 unsent=0
+TAIL seg=1 elapsed=756534 outstanding=3833 sacked=3819 lost=14 backoff=0 rto=604000 unsent=0
+TAIL seg=2 elapsed=250504 outstanding=4086 sacked=3838 lost=248 backoff=0 rto=564000 unsent=0
+TAIL seg=2 elapsed=502300 outstanding=3917 sacked=3885 lost=32 backoff=0 rto=564000 unsent=0
+TAIL seg=3 elapsed=251600 outstanding=4264 sacked=4005 lost=258 backoff=0 rto=524000 unsent=0
+TAIL seg=3 elapsed=502462 outstanding=4264 sacked=4258 lost=6 backoff=0 rto=524000 unsent=0
+TAIL seg=4 elapsed=251885 outstanding=4315 sacked=4073 lost=242 backoff=0 rto=496000 unsent=0
+TAIL seg=4 elapsed=502832 outstanding=3470 sacked=3464 lost=6 backoff=0 rto=492000 unsent=0
+TAIL seg=5 elapsed=250669 outstanding=4171 sacked=3841 lost=330 backoff=0 rto=472000 unsent=0
+TAIL seg=5 elapsed=501280 outstanding=3059 sacked=3032 lost=27 backoff=0 rto=472000 unsent=0
+TAIL seg=5 elapsed=753718 outstanding=176 sacked=171 lost=5 backoff=0 rto=472000 unsent=0
+TAIL seg=5 elapsed=1004692 outstanding=176 sacked=171 lost=5 backoff=0 rto=472000 unsent=0
+TAIL seg=5 elapsed=1256369 outstanding=176 sacked=171 lost=5 backoff=1 rto=944000 unsent=0
+TAIL seg=5 elapsed=1507481 outstanding=154 sacked=150 lost=4 backoff=0 rto=472000 unsent=0
+qdisc netem 8001: root refcnt 2 limit 65536 delay 100ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 1Gbit seed 10211
+ Sent 39210960 bytes 25920 pkt (dropped 1656, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[    9.091914] reboot: Power down

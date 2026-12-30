@@ -1,0 +1,24 @@
+[    0.000237] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START v21 wide 10009 1000
+MODULE 90c16cb251906b3bf29e02b72ee7d7659cebc63565251fbe362d88721cb0b554 /v21.ko
+SEG id=1 first=202556 gap=201793 idle=201793 total=488325
+SEG id=2 first=203605 gap=221409 idle=423840 total=717721
+SEG id=3 first=202471 gap=215452 idle=417709 total=723356
+SEG id=4 first=202219 gap=208238 idle=410834 total=712828
+SEG id=5 first=203331 gap=203120 idle=405253 total=742763
+SEG id=6 first=203889 gap=206105 idle=411513 total=638007
+VIDEO start=488325 max=742763 events=0 stall=0
+TAIL seg=1 elapsed=251279 outstanding=4308 sacked=4121 lost=187 backoff=0 rto=608000 unsent=0
+TAIL seg=2 elapsed=251243 outstanding=3988 sacked=3804 lost=184 backoff=0 rto=564000 unsent=0
+TAIL seg=2 elapsed=502401 outstanding=3216 sacked=3188 lost=28 backoff=0 rto=560000 unsent=0
+TAIL seg=3 elapsed=251842 outstanding=4272 sacked=4078 lost=194 backoff=0 rto=524000 unsent=0
+TAIL seg=3 elapsed=503270 outstanding=1960 sacked=1956 lost=4 backoff=0 rto=524000 unsent=0
+TAIL seg=4 elapsed=251811 outstanding=4302 sacked=4041 lost=261 backoff=0 rto=496000 unsent=0
+TAIL seg=4 elapsed=502990 outstanding=3211 sacked=3200 lost=11 backoff=0 rto=492000 unsent=0
+TAIL seg=5 elapsed=250053 outstanding=4275 sacked=4021 lost=254 backoff=0 rto=472000 unsent=0
+TAIL seg=5 elapsed=501294 outstanding=23 sacked=17 lost=6 backoff=0 rto=472000 unsent=0
+qdisc netem 8001: root refcnt 2 limit 65536 delay 100ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 1Gbit seed 10009
+ Sent 39211246 bytes 25923 pkt (dropped 1413, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[    8.493146] reboot: Power down

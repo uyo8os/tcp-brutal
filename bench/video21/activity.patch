@@ -1,0 +1,32 @@
+--- vod.c
++++ vod.c
+@@ -30,2 +30,2 @@
+-    CHECK(!setsockopt(s, SOL_SOCKET, tx ? SO_SNDBUFFORCE : SO_RCVBUFFORCE, &size, sizeof(size)));
+-    alarm(220);
++    if (getenv("LARGE")) CHECK(!setsockopt(s, SOL_SOCKET, tx ? SO_SNDBUFFORCE : SO_RCVBUFFORCE, &size, sizeof(size)));
++    alarm(55);
+@@ -43 +43 @@
+-                cfg = {125000000, 20, 42};
++                cfg = {125000ULL * atoi(getenv("RATE")), 20, 42};
+@@ -50 +50 @@
+-    long long start = us(), end = 0, first = 0, stalls = 0, times[30];
++    long long start = us(), end = 0, first = 0, stalls = 0, times[6];
+@@ -52 +52 @@
+-    for (int i = 0; i < 30; ++i) {
++    for (int i = 0; i < 6; ++i) {
+@@ -57 +57 @@
+-        long long last = before, gap = 0, head = 0;
++        long long idle = 0, last = before, gap = 0, head = 0;
+@@ -80 +80 @@
+-                else if (now - last > gap) gap = now - last;
++                else { if (now - last > gap) gap = now - last; if (now - last >= 200000) idle += now - last; }
+@@ -88 +88 @@
+-            printf("SEG id=%d first=%lld gap=%lld total=%lld\n", i+1, head, gap, times[i]);
++            printf("SEG id=%d first=%lld gap=%lld idle=%lld total=%lld\n", i+1, head, gap, idle, times[i]);
+@@ -95,3 +95,3 @@
+-        qsort(times, 30, sizeof(*times), cmp);
+-        printf("VIDEO start=%lld p95=%lld max=%lld events=%d stall=%lld\n",
+-               first, times[28], times[29], events, stalls);
++        qsort(times, 6, sizeof(*times), cmp);
++        printf("VIDEO start=%lld max=%lld events=%d stall=%lld\n",
++               first, times[5], events, stalls);

@@ -192,21 +192,7 @@ void brutal_update_rate(struct sock *sk)
         tp->lost_out <= tp->retrans_out && !inet_csk(sk)->icsk_retransmits &&
         inet_csk(sk)->icsk_ca_state != TCP_CA_Loss && brutal->group &&
         READ_ONCE(brutal->group->members) == 1 && !brutal->pressure)
-    {
-        u32 queued = tp->write_seq - tp->snd_nxt;
-
         rate = min(rate, brutal_effective_rate(brutal));
-        // A draining write queue can leave a hole without later ACKs.
-        // Stretch only the last small train, never a pending retransmit.
-        // Keep a floor to avoid delaying a short response indefinitely.
-        if (queued && queued <= 128U * 1024 && tp->snd_wnd >= 64U * tp->mss_cache &&
-            (u32)(tp->tcp_mstamp - brutal->progress_us) >= base / 4)
-        {
-            u64 tail = div_u64((u64)queued * USEC_PER_SEC, rtt);
-
-            rate = min(rate, max(rate / 8, tail));
-        }
-    }
     // Spread the last fraction of a closing window across the expected
     // feedback interval. Count all outstanding sequence space, including
     // bytes still in flight. Never throttle a pending kernel retransmit.

@@ -1,0 +1,16 @@
+[    0.000238] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START fast ordinary 10009 800
+MODULE f8043ac7911d0cd961e76bb819199be0e8de5da705b628f6dd17158469173c9e /fast.ko
+SEG id=1 first=103700 gap=107286 idle=0 total=1212319
+SEG id=2 first=102342 gap=110724 idle=0 total=620604
+SEG id=3 first=102893 gap=103691 idle=0 total=518490
+SEG id=4 first=103824 gap=103260 idle=0 total=619121
+SEG id=5 first=101653 gap=102021 idle=0 total=513402
+SEG id=6 first=103325 gap=113824 idle=0 total=517733
+VIDEO start=1212319 max=1212319 events=0 stall=0
+TAIL seg=4 elapsed=251092 outstanding=1 sacked=0 lost=0 backoff=0 rto=304000 unsent=0
+qdisc netem 8001: root refcnt 2 limit 1800 delay 50ms loss 1% rate 270Mbit seed 10009
+ Sent 39211490 bytes 25927 pkt (dropped 424, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[    8.842399] reboot: Power down

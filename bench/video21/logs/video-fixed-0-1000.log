@@ -1,0 +1,38 @@
+[    0.000499] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+MODULE 3041564ce41e9a5c24308db22b53ace27b96c95e1b07f6306ba7ff80cd86dea1 /video.ko
+CASE video 1550
+ms=206 retry=10 out=512 sack=260 rto=1008000 backoff=0 thresh=2147483647
+ms=1251 retry=11 out=512 sack=502 rto=2016000 backoff=1 thresh=2147483647
+ms=3303 retry=12 out=512 sack=502 rto=1008000 backoff=2 thresh=2147483647
+release_ms=1551 delivery_ms=1946 first_ms=3497
+ms=3501 retry=21 out=511 sack=502 rto=856000 backoff=0 thresh=2147483647
+DONE retries=21
+CASE video 2250
+ms=228 retry=10 out=512 sack=502 rto=572000 backoff=0 thresh=2147483647
+ms=827 retry=11 out=512 sack=502 rto=1144000 backoff=1 thresh=2147483647
+ms=1982 retry=12 out=512 sack=502 rto=576000 backoff=2 thresh=2147483647
+ms=2589 retry=13 out=512 sack=502 rto=1144000 backoff=3 thresh=2147483647
+release_ms=2252 delivery_ms=531 first_ms=2783
+ms=2792 retry=22 out=511 sack=502 rto=532000 backoff=0 thresh=2147483647
+DONE retries=22
+CASE video 3200
+ms=205 retry=10 out=512 sack=125 rto=564000 backoff=0 thresh=2147483647
+ms=805 retry=11 out=512 sack=502 rto=1128000 backoff=1 thresh=2147483647
+ms=1958 retry=12 out=512 sack=502 rto=568000 backoff=2 thresh=2147483647
+ms=2527 retry=13 out=512 sack=502 rto=1128000 backoff=3 thresh=2147483647
+ms=3687 retry=14 out=512 sack=502 rto=1128000 backoff=4 thresh=2147483647
+release_ms=3201 delivery_ms=680 first_ms=3881
+ms=3881 retry=23 out=511 sack=502 rto=524000 backoff=0 thresh=2147483647
+DONE retries=23
+CASE video 4500
+ms=211 retry=10 out=512 sack=350 rto=564000 backoff=0 thresh=2147483647
+ms=803 retry=11 out=512 sack=502 rto=1128000 backoff=1 thresh=2147483647
+ms=1956 retry=12 out=512 sack=502 rto=568000 backoff=2 thresh=2147483647
+ms=2525 retry=13 out=512 sack=502 rto=1128000 backoff=3 thresh=2147483647
+ms=3679 retry=14 out=512 sack=502 rto=1128000 backoff=4 thresh=2147483647
+ms=4833 retry=15 out=512 sack=502 rto=1128000 backoff=5 thresh=2147483647
+release_ms=4501 delivery_ms=527 first_ms=5028
+ms=5038 retry=24 out=511 sack=502 rto=524000 backoff=0 thresh=2147483647
+DONE retries=24
+COMPLETE
+[   20.400377] reboot: Power down

@@ -1,0 +1,21 @@
+case "$line" in
+ ordinary) d=50ms;loss="random 1%"; cap=270; depth=1800;;
+ poor) d=90ms;loss="gemodel 1% 19% 100% 0%"; cap=270; depth=2700;;
+ wide) d=100ms;loss="gemodel 1% 19% 100% 0%"; cap=1000; depth=65536;;
+esac
+echo START $alg $line $seed $rate
+insmod /$alg.ko
+echo MODULE $(sha256sum /$alg.ko)
+/bin/tc-full qdisc replace dev right root netem limit $depth delay $d loss $loss rate ${cap}mbit seed $seed
+/bin/tc-full qdisc replace dev left root netem limit 30000 delay $d
+export RATE=$rate
+if [ "$line" = wide ];then export LARGE=1;fi
+$ipf netns exec s /vod brutal >/tmp/s &
+pid=$!
+sleep 0.2
+$ipf netns exec r /vod recv
+wait $pid
+cat /tmp/s
+/bin/tc-full -s qdisc show dev right
+echo COMPLETE
+poweroff -f

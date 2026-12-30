@@ -1,0 +1,37 @@
+[    0.000272] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+MODULE 90c16cb251906b3bf29e02b72ee7d7659cebc63565251fbe362d88721cb0b554 /v21.ko
+CASE v21 1550
+ms=208 retry=10 out=512 sack=440 rto=1008000 backoff=0 thresh=2147483647
+ms=1234 retry=11 out=512 sack=502 rto=2016000 backoff=1 thresh=2147483647
+ms=3286 retry=12 out=512 sack=502 rto=2016000 backoff=2 thresh=2147483647
+release_ms=1551 delivery_ms=1933 first_ms=3484
+ms=3491 retry=21 out=511 sack=502 rto=856000 backoff=0 thresh=2147483647
+DONE retries=21
+CASE v21 2250
+ms=206 retry=10 out=512 sack=260 rto=564000 backoff=0 thresh=2147483647
+ms=801 retry=11 out=512 sack=502 rto=1128000 backoff=1 thresh=2147483647
+ms=1949 retry=12 out=512 sack=502 rto=1128000 backoff=2 thresh=2147483647
+ms=3095 retry=13 out=512 sack=502 rto=1128000 backoff=3 thresh=2147483647
+release_ms=2250 delivery_ms=1046 first_ms=3296
+ms=3300 retry=22 out=511 sack=502 rto=524000 backoff=0 thresh=2147483647
+DONE retries=22
+CASE v21 3200
+ms=206 retry=10 out=512 sack=215 rto=564000 backoff=0 thresh=2147483647
+ms=802 retry=11 out=512 sack=502 rto=1128000 backoff=1 thresh=2147483647
+ms=1953 retry=12 out=512 sack=502 rto=1128000 backoff=2 thresh=2147483647
+ms=3110 retry=13 out=512 sack=502 rto=1128000 backoff=3 thresh=2147483647
+release_ms=3201 delivery_ms=100 first_ms=3301
+ms=3300 retry=22 out=511 sack=502 rto=524000 backoff=0 thresh=2147483647
+DONE retries=22
+CASE v21 4500
+ms=202 retry=10 out=512 sack=48 rto=564000 backoff=0 thresh=2147483647
+ms=802 retry=11 out=512 sack=502 rto=1128000 backoff=1 thresh=2147483647
+ms=1952 retry=12 out=512 sack=502 rto=1128000 backoff=2 thresh=2147483647
+ms=3108 retry=13 out=512 sack=502 rto=1128000 backoff=3 thresh=2147483647
+ms=4255 retry=14 out=512 sack=502 rto=1128000 backoff=4 thresh=2147483647
+ms=5411 retry=15 out=512 sack=502 rto=1128000 backoff=5 thresh=2147483647
+release_ms=4510 delivery_ms=1097 first_ms=5607
+ms=5607 retry=24 out=511 sack=502 rto=524000 backoff=0 thresh=2147483647
+DONE retries=24
+COMPLETE
+[   20.698145] reboot: Power down
