@@ -1,0 +1,25 @@
+[    0.000258] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START v21 poor 10211 800
+MODULE 90c16cb251906b3bf29e02b72ee7d7659cebc63565251fbe362d88721cb0b554 /v21.ko
+SEG 1 first=182187 gap=189861 idle=0 total=2398571 stall=0
+SEG 2 first=182936 gap=185013 idle=0 total=1200233 stall=0
+SEG 3 first=182455 gap=580492 idle=580492 total=1769420 stall=0
+SEG 4 first=182515 gap=197272 idle=0 total=1345100 stall=0
+SEG 5 first=183275 gap=5606063 idle=5606063 total=7079113 stall=5081285
+SEG 6 first=181691 gap=191264 idle=0 total=837193 stall=5081285
+TCP seg=1 ms=2104 out=187 sack=134 lost=52 back=0 rto=408000 unsent=0 wnd=3401600
+TCP seg=1 ms=2355 out=152 sack=139 lost=13 back=0 rto=408000 unsent=0 wnd=3517440
+TCP seg=2 ms=1000 out=489 sack=448 lost=41 back=0 rto=392000 unsent=1384 wnd=3423872
+TCP seg=3 ms=854 out=2011 sack=1915 lost=95 back=0 rto=408000 unsent=0 wnd=3883008
+TCP seg=3 ms=1105 out=10 sack=8 lost=2 back=0 rto=388000 unsent=0 wnd=3874560
+TCP seg=3 ms=1357 out=10 sack=8 lost=2 back=0 rto=388000 unsent=0 wnd=3874560
+TCP seg=3 ms=1608 out=9 sack=8 lost=1 back=0 rto=388000 unsent=0 wnd=3874560
+TCP seg=4 ms=1372 out=1122 sack=1055 lost=67 back=0 rto=388000 unsent=400 wnd=2901888
+TCP seg=4 ms=1623 out=1 sack=0 lost=0 back=0 rto=384000 unsent=0 wnd=2839168
+TCP seg=5 ms=6782 out=385 sack=375 lost=10 back=0 rto=384000 unsent=216 wnd=3559680
+TCP seg=5 ms=7033 out=1 sack=0 lost=0 back=0 rto=384000 unsent=0 wnd=3795200
+qdisc netem 8001: root refcnt 2 limit 2700 delay 90ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 270Mbit seed 10211
+ Sent 41404446 bytes 27379 pkt (dropped 1734, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[   16.578441] reboot: Power down

@@ -1,0 +1,42 @@
+[    0.000443] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START v21 poor 15233 800
+MODULE 90c16cb251906b3bf29e02b72ee7d7659cebc63565251fbe362d88721cb0b554 /v21.ko
+SEG 1 first=181845 gap=361316 idle=706611 total=2400427 stall=0
+SEG 2 first=182032 gap=1386502 idle=1592579 total=2667612 stall=669651
+SEG 3 first=184703 gap=372499 idle=372499 total=1358458 stall=669651
+SEG 4 first=183716 gap=198325 idle=0 total=835429 stall=669651
+SEG 5 first=183017 gap=3504138 idle=3504138 total=4709839 stall=3381567
+SEG 6 first=183929 gap=182680 idle=0 total=1181588 stall=3381567
+TCP seg=1 ms=2103 out=252 sack=244 lost=8 back=0 rto=416000 unsent=0 wnd=3880192
+TCP seg=1 ms=2354 out=252 sack=245 lost=7 back=0 rto=416000 unsent=0 wnd=3880192
+TCP seg=2 ms=1000 out=852 sack=826 lost=26 back=0 rto=396000 unsent=0 wnd=3445504
+TCP seg=2 ms=1252 out=846 sack=826 lost=20 back=0 rto=392000 unsent=0 wnd=3437056
+TCP seg=2 ms=1503 out=846 sack=826 lost=20 back=1 rto=784000 unsent=0 wnd=3437056
+TCP seg=2 ms=1754 out=846 sack=826 lost=20 back=1 rto=784000 unsent=0 wnd=3437056
+TCP seg=2 ms=2005 out=846 sack=826 lost=20 back=1 rto=784000 unsent=0 wnd=3437056
+TCP seg=2 ms=2256 out=846 sack=826 lost=20 back=1 rto=784000 unsent=0 wnd=3437056
+TCP seg=2 ms=2507 out=845 sack=826 lost=19 back=0 rto=392000 unsent=0 wnd=3435648
+TCP seg=3 ms=1034 out=1565 sack=1499 lost=66 back=0 rto=400000 unsent=0 wnd=3875712
+TCP seg=3 ms=1284 out=51 sack=50 lost=1 back=0 rto=388000 unsent=0 wnd=3839104
+TCP seg=4 ms=1219 out=2061 sack=1974 lost=86 back=0 rto=400000 unsent=0 wnd=3611904
+TCP seg=5 ms=899 out=1142 sack=980 lost=45 back=0 rto=400000 unsent=656 wnd=3863168
+TCP seg=5 ms=1150 out=542 sack=531 lost=11 back=0 rto=384000 unsent=656 wnd=3394944
+TCP seg=5 ms=1401 out=1 sack=0 lost=0 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=1653 out=1 sack=0 lost=0 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=1904 out=1 sack=0 lost=0 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=2155 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=2406 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=2657 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=2908 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=3159 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=3440 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=3691 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=3942 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=4193 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=4445 out=1 sack=0 lost=1 back=0 rto=384000 unsent=0 wnd=3389568
+TCP seg=5 ms=4697 out=1 sack=0 lost=1 back=1 rto=768000 unsent=0 wnd=3389568
+qdisc netem 8001: root refcnt 2 limit 2700 delay 90ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 270Mbit seed 15233
+ Sent 41404478 bytes 27379 pkt (dropped 1377, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[   15.242013] reboot: Power down

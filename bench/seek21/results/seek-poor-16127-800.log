@@ -1,0 +1,21 @@
+[    0.000377] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START seek poor 16127 800
+MODULE 509cd04fa06623da7e91fb88a5712c74ac2edf1959ddf189981c893613871cd3 /seek.ko
+SEG 1 first=182793 gap=195471 idle=0 total=2434236 stall=0
+SEG 2 first=183409 gap=198125 idle=0 total=1190674 stall=0
+SEG 3 first=183240 gap=201226 idle=201226 total=1029041 stall=0
+SEG 4 first=182450 gap=182980 idle=0 total=965089 stall=0
+SEG 5 first=182657 gap=181497 idle=0 total=831188 stall=0
+SEG 6 first=183350 gap=182577 idle=0 total=988534 stall=0
+TCP seg=1 ms=2300 out=299 sack=269 lost=29 back=0 rto=408000 unsent=0 wnd=3381888
+TCP seg=2 ms=873 out=1363 sack=1331 lost=32 back=0 rto=400000 unsent=0 wnd=3457536
+TCP seg=2 ms=1124 out=498 sack=493 lost=5 back=0 rto=392000 unsent=0 wnd=3427584
+TCP seg=3 ms=898 out=1196 sack=1115 lost=81 back=0 rto=396000 unsent=0 wnd=3811328
+TCP seg=4 ms=1231 out=2078 sack=1965 lost=112 back=0 rto=392000 unsent=0 wnd=3880704
+TCP seg=4 ms=1483 out=1242 sack=1240 lost=2 back=0 rto=388000 unsent=0 wnd=2790400
+TCP seg=5 ms=696 out=2134 sack=2025 lost=108 back=0 rto=396000 unsent=0 wnd=3874432
+qdisc netem 8001: root refcnt 2 limit 2700 delay 90ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 270Mbit seed 16127
+ Sent 41404296 bytes 27376 pkt (dropped 1407, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[    9.458214] reboot: Power down

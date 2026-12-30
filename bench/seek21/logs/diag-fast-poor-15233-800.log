@@ -1,0 +1,55 @@
+[    0.004419] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START fast poor 15233 800
+MODULE f8043ac7911d0cd961e76bb819199be0e8de5da705b628f6dd17158469173c9e /fast.ko
+SEG 1 first=182625 gap=3308979 idle=3905469 total=5549445 stall=0
+SEG 2 first=182709 gap=4601463 idle=5205859 total=6184109 stall=4187338
+SEG 3 first=182528 gap=185287 idle=0 total=1197786 stall=4187338
+SEG 4 first=184098 gap=196604 idle=0 total=839288 stall=4187338
+SEG 5 first=181264 gap=188644 idle=0 total=1014567 stall=4187338
+SEG 6 first=182025 gap=203948 idle=203948 total=1293408 stall=4187338
+TCP seg=1 ms=1735 out=2106 sack=2073 lost=33 back=0 rto=448000 unsent=584 wnd=3322496
+TCP seg=1 ms=1986 out=1354 sack=1351 lost=3 back=0 rto=432000 unsent=584 wnd=2626048
+TCP seg=1 ms=2237 out=1354 sack=1351 lost=3 back=0 rto=432000 unsent=584 wnd=2626048
+TCP seg=1 ms=2488 out=1354 sack=1351 lost=3 back=1 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=2740 out=1354 sack=1351 lost=3 back=1 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=2991 out=1354 sack=1351 lost=3 back=1 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=3243 out=1354 sack=1351 lost=3 back=2 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=3494 out=1354 sack=1351 lost=3 back=2 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=3745 out=1354 sack=1351 lost=3 back=2 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=3996 out=1354 sack=1351 lost=3 back=2 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=4247 out=1354 sack=1351 lost=3 back=3 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=4498 out=1354 sack=1351 lost=3 back=3 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=4749 out=1354 sack=1351 lost=3 back=3 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=5000 out=1354 sack=1351 lost=3 back=3 rto=864000 unsent=584 wnd=2626048
+TCP seg=1 ms=5250 out=106 sack=103 lost=2 back=0 rto=428000 unsent=0 wnd=2625152
+TCP seg=1 ms=5503 out=106 sack=104 lost=2 back=0 rto=428000 unsent=0 wnd=3424768
+TCP seg=2 ms=1410 out=445 sack=427 lost=18 back=0 rto=396000 unsent=0 wnd=3144192
+TCP seg=2 ms=1662 out=445 sack=427 lost=18 back=0 rto=396000 unsent=0 wnd=3144192
+TCP seg=2 ms=1913 out=445 sack=427 lost=18 back=1 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=2165 out=445 sack=427 lost=18 back=1 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=2415 out=445 sack=427 lost=18 back=1 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=2667 out=445 sack=427 lost=18 back=2 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=2919 out=445 sack=427 lost=18 back=2 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=3170 out=445 sack=427 lost=18 back=2 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=3421 out=445 sack=427 lost=18 back=3 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=3672 out=445 sack=427 lost=18 back=3 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=3923 out=445 sack=427 lost=18 back=3 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=4174 out=445 sack=427 lost=18 back=3 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=4425 out=445 sack=427 lost=18 back=4 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=4676 out=445 sack=427 lost=18 back=4 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=4927 out=445 sack=427 lost=18 back=4 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=5178 out=445 sack=427 lost=18 back=5 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=5429 out=445 sack=427 lost=18 back=5 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=5681 out=445 sack=427 lost=18 back=5 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=5932 out=445 sack=427 lost=18 back=6 rto=792000 unsent=0 wnd=3144192
+TCP seg=2 ms=6184 out=0 sack=0 lost=0 back=0 rto=396000 unsent=0 wnd=3516032
+TCP seg=3 ms=873 out=1185 sack=1147 lost=37 back=0 rto=404000 unsent=0 wnd=3880704
+TCP seg=3 ms=1123 out=51 sack=50 lost=1 back=0 rto=388000 unsent=0 wnd=3837696
+TCP seg=4 ms=1209 out=2059 sack=1972 lost=86 back=0 rto=400000 unsent=0 wnd=3616512
+TCP seg=5 ms=696 out=1141 sack=1096 lost=45 back=0 rto=404000 unsent=0 wnd=3868032
+TCP seg=5 ms=947 out=540 sack=529 lost=11 back=0 rto=384000 unsent=0 wnd=3395840
+qdisc netem 8001: root refcnt 2 limit 2700 delay 90ms loss gemodel p 1% r 19% 1-h 100% 1-k 0% rate 270Mbit seed 15233
+ Sent 41404260 bytes 27376 pkt (dropped 1377, overlimits 0 requeues 0)
+ backlog 66b 1p requeues 0
+COMPLETE
+[   18.135730] reboot: Power down

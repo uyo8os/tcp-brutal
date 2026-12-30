@@ -388,13 +388,13 @@ static void brutal_sack_timeout(struct sock *sk)
     quiet = tcp_jiffies32 - tp->rcv_tstamp;
     recent = quiet < icsk->icsk_rto;
 
-    // A drained tail may stop generating ACKs when a retransmission is
-    // lost. Allow the early cap on the first two quiet retries only.
+    // A sub-MSS remainder can be waiting on the same hole. The checks
+    // above already exclude a full unsent segment and sparse SACKs
+    // for bursts. Limit quiet retries to the first two, including bursts.
     // Linux doubles after this callback. Keep later backoff unchanged.
-    if (holes <= 3 && tp->sacked_out >= 64 && tp->lost_out == holes && quiet < 4U * HZ &&
-        ((recent && icsk->icsk_retransmits <= 6) ||
-         (!recent && icsk->icsk_retransmits <= 2 && tp->write_seq == tp->snd_nxt &&
-          quiet <= 4U * base && icsk->icsk_rto <= 2U * base)))
+    if (tp->sacked_out >= 64 && tp->lost_out == holes && quiet < 4U * HZ &&
+        ((holes <= 3 && recent && icsk->icsk_retransmits <= 6) ||
+         (icsk->icsk_retransmits <= 2 && quiet <= 4U * base && icsk->icsk_rto <= 2U * base)))
         base = max_t(u32, (base + 1) / 2, tcp_rto_min(sk));
 
     if (icsk->icsk_retransmits > 6)
