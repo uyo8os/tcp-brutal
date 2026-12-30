@@ -1,0 +1,31 @@
+$ipf -n r addr add 10.89.0.3/24 dev rx
+cc=brutal
+if [ "$alg" = bbr ];then cc=bbr;else insmod /$alg.ko;cat /sys/module/brutal/version;fi
+loss="random 0%"
+if [ "$kind" = burst ];then loss="gemodel 1% 19% 100% 0%";fi
+if [ "$kind" = random ];then loss="random 1%";fi
+if [ "$kind" = split ];then
+ test "$dual" = 1
+ insmod /sch_prio.ko
+ insmod /cls_u32.ko
+ /bin/tc-full qdisc add dev right root handle 1: prio bands 3
+ /bin/tc-full qdisc add dev right parent 1:1 handle 10: netem limit "$depth" rate "${cap}mbit" seed "$seed"
+ /bin/tc-full qdisc add dev right parent 1:2 handle 20: netem limit 128 rate 70mbit seed "$seed"
+ /bin/tc-full filter add dev right parent 1: protocol ip prio 1 u32 match ip dst 10.89.0.2/32 flowid 1:1
+ /bin/tc-full filter add dev right parent 1: protocol ip prio 2 u32 match ip dst 10.89.0.3/32 flowid 1:2
+else
+ /bin/tc-full qdisc add dev right root netem limit $depth loss $loss rate ${cap}mbit seed $seed
+fi
+/bin/tc-full qdisc add dev left root netem limit 32000 delay ${delay}ms
+echo START $alg $rate $n $kind $cap $depth $delay $seed $dual
+grep '^cpu ' /proc/stat
+$ipf netns exec s /speed $n $secs $dual $cc $rate >/tmp/s &
+pid=$!
+sleep 0.15
+$ipf netns exec r /speed $n $secs $dual
+wait $pid
+cat /tmp/s
+grep '^cpu ' /proc/stat
+/bin/tc-full -s qdisc show dev right
+echo COMPLETE
+poweroff -f

@@ -62,7 +62,7 @@ void brutal_apply_rule(struct sock *sk, struct brutal *brutal)
     if (best)
     {
         refcount_inc(&best->group->refcnt);
-        brutal_group_join(brutal, best->group);
+        brutal_group_join(sk, brutal, best->group);
     }
     rcu_read_unlock();
 }

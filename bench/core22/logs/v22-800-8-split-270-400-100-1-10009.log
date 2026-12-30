@@ -1,0 +1,36 @@
+[    0.000379] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+2.0.22
+START v22 800 8 split 270 400 100 10009 1
+cpu  1 0 79 8 0 0 0 0 0 0
+RX 1 93.34 24.02
+RX 2 201.71 83.80
+RX 3 252.75 60.31
+RX 4 281.03 63.09
+RX 5 204.28 67.81
+RX 6 298.57 64.11
+RX 7 243.00 66.13
+RX 8 245.82 61.85
+RX 9 256.00 66.31
+RX 10 273.54 62.65
+TX 1 1419 113649
+TX 2 2188 111581
+TX 3 1793 112989
+TX 4 699 116791
+TX 5 2349 111735
+TX 6 1152 112441
+TX 7 2624 112262
+TX 8 1761 111176
+TX 9 1218 120011
+TX 10 2250 110178
+cpu  6 0 126 702 0 0 126 0 0 0
+qdisc prio 1: root refcnt 2 bands 3 priomap 1 2 2 2 1 2 0 0 1 1 1 1 1 1 1 1
+ Sent 395007050 bytes 260961 pkt (dropped 17703, overlimits 0 requeues 0)
+ backlog 0b 0p requeues 0
+qdisc netem 10: parent 1:1 limit 400 rate 270Mbit seed 10009
+ Sent 313184758 bytes 206899 pkt (dropped 14180, overlimits 0 requeues 0)
+ backlog 0b 0p requeues 0
+qdisc netem 20: parent 1:2 limit 128 rate 70Mbit seed 10009
+ Sent 81822292 bytes 54062 pkt (dropped 3523, overlimits 0 requeues 0)
+ backlog 0b 0p requeues 0
+COMPLETE
+[   12.469594] reboot: Power down

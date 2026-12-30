@@ -12,7 +12,7 @@
 
 #define BRUTAL_VERSION_MAJOR 2
 #define BRUTAL_VERSION_MINOR 0
-#define BRUTAL_VERSION_PATCH 21
+#define BRUTAL_VERSION_PATCH 22
 #define BRUTAL_VERSION ((BRUTAL_VERSION_MAJOR << 16) | (BRUTAL_VERSION_MINOR << 8) | BRUTAL_VERSION_PATCH)
 
 #define TCP_BRUTAL_PARAMS 23301  // setsockopt/getsockopt: struct brutal_params
@@ -35,6 +35,27 @@ struct brutal_pkt_info
     u32 losses;
 };
 
+// Group-local peer identity is the remote IP, independent of TCP ports.
+// The group lock protects membership. Feedback never takes the group lock.
+struct brutal_peer
+{
+    struct hlist_node node;
+    struct in6_addr addr;
+    spinlock_t lock;
+    u32 members;
+    u32 generation;
+    u32 active;
+    u32 previous;
+    u64 start_us;
+    u64 delivered;
+    u64 lost;
+    u64 budget;
+    u64 ceiling;
+    bool probing;
+};
+
+#define BRUTAL_PEER_BITS 5
+
 // Sockets sharing one total rate.
 // Before each transmit, a member reserves the next burst on the group's
 // virtual clock (next_ns) and sets its own EDT (tcp_wstamp_ns) to that slot,
@@ -54,14 +75,17 @@ struct brutal_group
     u32 members;
     u64 sent_bytes;
     u64 next_ns;
+    struct hlist_head peers[1 << BRUTAL_PEER_BITS];
 };
 
 // Per-socket state, lives in icsk_ca_priv
 struct brutal
 {
     u64 rate;
-    u32 cwnd_gain;
-    u32 ack_rate;               // delivery estimate in parts per thousand
+    struct brutal_peer *peer;
+    u32 peer_generation;
+    u16 cwnd_gain;
+    u16 ack_rate;               // delivery estimate in parts per thousand
     struct brutal_group *group; // NULL = per-socket rate (v1 behavior)
 
     u64 resv_start_ns;
@@ -97,7 +121,7 @@ void brutal_update_rate(struct sock *sk);
 // brutal_sockopt.c: groups and the application interface
 struct brutal_group *brutal_group_alloc(u64 id);
 void brutal_group_put(struct brutal_group *g);
-void brutal_group_join(struct brutal *brutal, struct brutal_group *g);
+void brutal_group_join(struct sock *sk, struct brutal *brutal, struct brutal_group *g);
 void brutal_group_leave(struct brutal *brutal);
 void brutal_sockopt_init(void);
 void brutal_sockopt_install(struct sock *sk);
