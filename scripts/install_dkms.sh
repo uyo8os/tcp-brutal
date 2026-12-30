@@ -213,6 +213,64 @@ install_software() {
   fi
 }
 
+# Debian's cloud and generic kernels use different image/header pairs.
+# Only offer a replacement when both metapackages select the same newer ABI.
+debian_kernel_upgrade() {
+  local running=$1 arch flavour deps target reply
+  local -a packages
+  arch=$(dpkg --print-architecture) || exit 65
+  warning "No APT candidate for linux-headers-$running."
+  if [[ $running =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+deb[0-9]+(\.[0-9]+)?|-[0-9]+)-(cloud-)?(amd64|arm64)$ &&
+        $running == *-"$arch" ]]; then
+    flavour="${BASH_REMATCH[3]}$arch"
+  else
+    error "Unknown kernel flavour. Install matching headers from your kernel provider."
+    exit 65
+  fi
+  packages=("linux-image-$flavour" "linux-headers-$flavour")
+  deps=$(LC_ALL=C apt-cache depends "${packages[@]}") || exit 65
+  target=$(awk '$1 == "Depends:" && $2 ~ /^linux-image-[0-9]/ {sub(/^linux-image-/,"",$2); print $2}' <<< "$deps")
+  if [[ ! $target =~ ^[0-9][a-zA-Z0-9.+-]*$ || $target != *-"$flavour" ]] ||
+     ! grep -Fxq "  Depends: linux-headers-$target" <<< "$deps" ||
+     ! dpkg --compare-versions "$target" gt "$running"; then
+    error "No matching newer Debian kernel and headers found. Check APT sources or install headers manually."
+    exit 65
+  fi
+
+  if [[ ! -s /boot/vmlinuz-$target || ! -f /lib/modules/$target/build/Makefile ]]; then
+    note "Running kernel $running. Proposed kernel $target."
+    note "Install ${packages[*]} with build-essential and dkms. This updates boot files. No automatic reboot."
+    if [[ ! -t 0 ]] || ! read -r -p "Upgrade kernel and install headers? [y/N] " reply ||
+       [[ ! $reply =~ ^([yY]|[yY][eE][sS])$ ]]; then
+      warning "Kernel upgrade not approved. Run interactively to confirm or install matching headers manually."
+      exit 65
+    fi
+    NEEDRESTART_MODE=l apt-get -y --no-install-recommends --no-remove install "${packages[@]}" build-essential dkms ||
+      { error "Kernel installation failed. Check APT output before retrying."; exit 65; }
+    if [[ ! -s /boot/vmlinuz-$target || ! -f /lib/modules/$target/build/Makefile ]]; then
+      error "Cannot verify kernel $target and its headers. Check the packages before rebooting."
+      exit 65
+    fi
+  fi
+  note "Kernel $target and matching headers are installed. TCP Brutal installation is paused."
+  note "Manually reboot into $target when ready, verify with uname -r, then repeat the original command."
+  exit 75
+}
+
+install_debian_headers() {
+  local running=$1 policy
+  if ! apt-get update --error-on=any; then
+    error "Cannot refresh APT indexes. Check network and repositories, then retry."
+    exit 65
+  fi
+  policy=$(LC_ALL=C apt-cache policy "linux-headers-$running") || exit 65
+  if ! grep -Eq '^[[:space:]]*Candidate: [0-9]' <<< "$policy"; then
+    debian_kernel_upgrade "$running"
+  fi
+  apt-get -y --no-install-recommends --no-remove install "linux-headers-$running" build-essential dkms ||
+    { error "Cannot install build dependencies for $running. Check APT output."; exit 65; }
+}
+
 install_linux_headers() {
   local _kernel_ver="$(uname -r)"
 
@@ -234,7 +292,11 @@ install_linux_headers() {
     fi
     install_software "$_kernel_pkg-headers"
   elif has_command apt; then
-    install_software "linux-headers-$_kernel_ver"
+    if [[ -z $PACKAGE_MANAGEMENT_INSTALL ]] && grep -Eq '^ID="?debian"?$' /etc/os-release; then
+      install_debian_headers "$_kernel_ver"
+    else
+      install_software "linux-headers-$_kernel_ver"
+    fi
   elif has_command dnf || has_command yum; then
     install_software "kernel-devel-$_kernel_ver"
   else
@@ -323,7 +385,7 @@ check_environment_dkms() {
 }
 
 is_linux_headers_installed() {
-  test -d "/lib/modules/$(uname -r)/build"
+  test -f "/lib/modules/$(uname -r)/build/Makefile"
 }
 
 is_archlinux() {
@@ -337,9 +399,9 @@ check_linux_headers() {
     echo "ok"
   else
     echo "not installed"
-    if ! install_linux_headers; then
-      warning "Kernel headers is missing for current running kernel."
-      warning "The DKMS kernel module will not be compiled."
+    if ! install_linux_headers || ! is_linux_headers_installed; then
+      error "Missing usable headers for $(uname -r). Cannot build TCP Brutal."
+      exit 65
     fi
   fi
 }
@@ -377,10 +439,13 @@ check_llvm_toolchain() {
 
 check_environment() {
   check_environment_operating_system
-  check_environment_curl
   check_environment_grep
+  case "$1" in
+    uninstall|remove|check|status|load|reload|unload) ;;
+    *) check_linux_headers ;;
+  esac
+  check_environment_curl
   check_environment_dkms
-  check_linux_headers
 }
 
 vercmp_segment() {
@@ -989,7 +1054,7 @@ main() {
   check_show_usage_and_exit "$@"
 
   check_permission
-  check_environment
+  check_environment "$@"
 
   case "$1" in
     install|upgrade|rollback)

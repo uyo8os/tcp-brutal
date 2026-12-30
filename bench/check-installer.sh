@@ -92,4 +92,54 @@ manifest="$(printf '%064d' 0)  tcp-brutal.dkms.tar.gz"
 reject rollback --version "$beta"
 curl() { return 22; }
 reject rollback --version "$beta"
+# Exercise Debian APT decisions without touching the host package database.
+(
+  running=99.0.1+deb13-cloud-amd64
+  newer=99.0.2+deb13-cloud-amd64
+  apt-get() {
+    echo "$*" >> "$tmp/apt"
+    [[ $1 != update || $scenario != offline ]] || return 100
+    [[ $1 == update || $scenario != broken ]] || return 100
+  }
+  dpkg() {
+    if [[ $1 == --print-architecture ]]; then echo amd64; else command dpkg "$@"; fi
+  }
+  apt-cache() {
+    case $1 in
+      policy)
+        [[ $2 == "linux-headers-$running" ]] || return 1
+        case $scenario in
+          exact|broken) echo "  Candidate: 99.0.1-1" ;;
+          missing) echo "  Candidate: (none)" ;;
+          badcache) return 100 ;;
+        esac ;;
+      depends)
+        [[ $2 == linux-image-cloud-amd64 && $3 == linux-headers-cloud-amd64 ]] || return 1
+        echo "  Depends: linux-image-$newer"
+        echo "  Depends: linux-headers-${header:-$newer}" ;;
+    esac
+  }
+  probe() {
+    scenario=$1
+    : > "$tmp/apt"
+    rc=0
+    (install_debian_headers "$running") > "$tmp/result" 2>&1 <<< yes || rc=$?
+    [[ $rc == "$2" ]] || { cat "$tmp/result"; exit 1; }
+    if [[ $1 == exact || $1 == broken ]]; then
+      grep -Fq "install linux-headers-$running build-essential dkms" "$tmp/apt"
+    else
+      [[ $(cat "$tmp/apt") == "update --error-on=any" ]]
+    fi
+  }
+  probe exact 0
+  probe broken 65
+  probe offline 65
+  probe badcache 65
+  probe missing 65
+  grep -Fq "Kernel upgrade not approved" "$tmp/result"
+  header=$running probe mismatch 65
+  grep -Fq "No matching newer" "$tmp/result"
+  running=99.0.1-custom probe custom 65
+  grep -Fq "Unknown kernel flavour" "$tmp/result"
+)
 echo 'Installer checks passed.'

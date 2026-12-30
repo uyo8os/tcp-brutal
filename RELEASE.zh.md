@@ -41,6 +41,16 @@ sudo bash install_dkms.sh rollback --version v2.0.12-beta.1
 sudo bash install_dkms.sh check
 ```
 
+### Debian 缺少内核头文件时
+
+安装、升级和回滚需要当前运行内核的头文件。Debian 使用默认包管理器时，脚本先检查 `/lib/modules/$(uname -r)/build/Makefile`。缺少文件时会刷新 APT 索引，优先安装与当前内核完全匹配的头文件、`build-essential` 和 `dkms`。如果刷新失败，请先检查网络和软件源。
+
+当旧内核的头文件已下架，脚本会检查同架构、同类型的新版内核和头文件。支持 Debian 的 amd64 和 arm64 标准及 cloud 内核。比如 `6.12.121+deb13-cloud-amd64` 对应 `linux-image-cloud-amd64` 和 `linux-headers-cloud-amd64`。
+
+- 看到 `Upgrade kernel and install headers? [y/N]` 后，输入 `y` 或 `yes` 才会安装新内核及配套依赖。回车、拒绝或非交互执行都不会升级内核，退出码为 65。自定义内核请向供应商获取对应头文件。
+- 新内核和头文件就绪后，安装脚本以 75 退出，**不会自动重启**。请安排维护时间，手动启动到提示的内核。再次执行前用 `uname -r` 核对版本，然后重新运行原安装、升级或回滚命令，保留原参数。
+- 新内核已就绪但机器仍在运行旧内核时，脚本会提示手动重启。查询状态、加载、卸载模块和删除软件不会触发内核升级询问。
+
 安装后检查：
 
 ```
