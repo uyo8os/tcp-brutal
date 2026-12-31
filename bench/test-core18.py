@@ -107,6 +107,27 @@ int main(void) {
     burst.packets_out=1077;burst.sacked_out=1044;burst.lost_out=33;
     brutal_tail_state(&burst,TCP_CA_Loss);
     assert(burst.icsk_rto==1200);
+    struct sock dense=h;
+    dense.packets_out=108;dense.sacked_out=89;dense.lost_out=19;
+    dense.icsk_rto=400;dense.rcv_tstamp=tcp_jiffies32-400;
+    struct sock replay=dense;
+    unsigned age=400;
+    for (unsigned i=1;i<=4;++i) {
+        replay.icsk_retransmits=i;
+        replay.rcv_tstamp=tcp_jiffies32-age;
+        brutal_tail_state(&replay,TCP_CA_Loss);
+        replay.icsk_rto*=2;
+        age+=replay.icsk_rto;
+    }
+    assert(age==2400);
+#define DENSE(field,value,expect) do { struct sock k=dense; k.field=value; brutal_tail_state(&k,TCP_CA_Loss); assert(k.icsk_rto==(expect)); } while(0)
+    DENSE(icsk_retransmits,5,300);
+    DENSE(icsk_retransmits,6,400);
+    DENSE(rcv_tstamp,tcp_jiffies32-4000,400);
+    DENSE(lost_out,18,400);
+    DENSE(write_seq,1,400);
+    dense.sacked_out=86;dense.lost_out=22;
+    DENSE(icsk_retransmits,1,400);
     // 18 missing segments out of 1576 in the historical 113s stall.
     struct sock d=h;
     d.packets_out=1576;d.sacked_out=1558;d.lost_out=18;

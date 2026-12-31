@@ -1,0 +1,32 @@
+[    0.000250] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START bbr ordinary 15233 800
+FLOW 9021
+WINDOW 1 from=1267205 to=3697349
+READ 1 mb=1177914 short=1329031 drain=0
+SEG 1 first=104057 gap=175581 idle=0 total=2430144 stall=0
+SEND 1 cc=bbr wnd=2733568 retrans=316 queued=604412
+ORDER dsack=0 reord=0
+STATS rto=0 ret=358 rw=296000 busy=2432000 snd=0
+FLOW 9022
+WINDOW 1 from=1267683 to=3702192
+READ 1 mb=1261972 short=1682373 drain=0
+SEG 1 first=102577 gap=157023 idle=0 total=2434509 stall=0
+SEND 1 cc=bbr wnd=2736896 retrans=131 queued=1195940
+ORDER dsack=0 reord=0
+STATS rto=0 ret=387 rw=420000 busy=2436000 snd=0
+FLOW 9023
+WINDOW 1 from=1267412 to=3596132
+READ 1 mb=1149918 short=1102105 drain=0
+SEG 1 first=102832 gap=135839 idle=0 total=2328720 stall=0
+SEND 1 cc=bbr wnd=3071488 retrans=49 queued=1295476
+ORDER dsack=0 reord=0
+STATS rto=0 ret=400 rw=144000 busy=2328000 snd=0
+FLOW 9024
+WINDOW 1 from=1267540 to=3464418
+READ 1 mb=1148346 short=1213793 drain=0
+SEG 1 first=103753 gap=150397 idle=0 total=2196878 stall=0
+SEND 1 cc=bbr wnd=2846720 retrans=127 queued=570252
+ORDER dsack=0 reord=0
+STATS rto=0 ret=628 rw=24000 busy=2196000 snd=0
+COMPLETE
+[    4.366350] reboot: Power down

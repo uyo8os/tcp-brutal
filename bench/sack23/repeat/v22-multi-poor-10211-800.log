@@ -1,0 +1,33 @@
+[    0.000413] RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
+START v22 poor 10211 800
+MODULE d4f2b6c6c8c3ccac56a5b8883970d6224b99c80d83d9f6e4b318a87487bfcbdb /v22.ko
+FLOW 9021
+WINDOW 1 from=1607951 to=5084009
+READ 1 mb=1467713 short=1387724 drain=0
+SEG 1 first=551163 gap=610695 idle=1334864 total=3476058 stall=0
+SEND 1 cc=brutal wnd=2594048 retrans=420 queued=346244
+ORDER dsack=0 reord=0
+STATS rto=1 ret=463 rw=1436000 busy=3476000 snd=412000
+FLOW 9022
+WINDOW 1 from=1608136 to=5188752
+READ 1 mb=2105277 short=1789510 drain=0
+SEG 1 first=182337 gap=930368 idle=1529920 total=3580616 stall=0
+SEND 1 cc=brutal wnd=2041472 retrans=314 queued=336900
+ORDER dsack=0 reord=0
+STATS rto=1 ret=374 rw=2308000 busy=3580000 snd=0
+FLOW 9023
+WINDOW 1 from=1608048 to=4946333
+READ 1 mb=1151961 short=1569383 drain=0
+SEG 1 first=186299 gap=622934 idle=1435434 total=3338285 stall=0
+SEND 1 cc=brutal wnd=3015808 retrans=472 queued=407604
+ORDER dsack=0 reord=0
+STATS rto=1 ret=564 rw=1416000 busy=3336000 snd=4000
+FLOW 9024
+WINDOW 1 from=1608214 to=4460203
+READ 1 mb=1128203 short=1949665 drain=0
+SEG 1 first=187140 gap=332993 idle=538111 total=2851989 stall=0
+SEND 1 cc=brutal wnd=2732544 retrans=649 queued=394596
+ORDER dsack=0 reord=0
+STATS rto=0 ret=686 rw=1232000 busy=2848000 snd=528000
+COMPLETE
+[    5.887913] reboot: Power down

@@ -377,15 +377,22 @@ static void brutal_sack_timeout(struct sock *sk)
         (ca->tail_flags & BRUTAL_TAIL_APP))
         return;
 
-    // A burst can leave more than three holes. Only extend coverage
-    // when Linux marked every hole lost and at least 15/16 arrived.
+    quiet = tcp_jiffies32 - tp->rcv_tstamp;
     holes = tp->packets_out - tp->sacked_out;
-    if (holes > 3 && (holes > 32 || holes > tp->packets_out / 16 || tp->lost_out != holes))
-        return;
+    if (holes > 3)
+    {
+        if (holes > 32 || tp->lost_out != holes)
+            return;
+        // A drained response can lose a dense burst (19 of 108).
+        // Admit these only during early retries, never on stale SACKs.
+        if (holes > tp->packets_out / 16 &&
+            (tp->write_seq != tp->snd_nxt || tp->sacked_out < 64 ||
+             holes > tp->packets_out / 5 || icsk->icsk_retransmits > 5 || quiet >= 4U * HZ))
+            return;
+    }
 
     base = max_t(u32, __tcp_set_rto(tp), tcp_rto_min(sk));
     // Old SACKs alone never extend the retry count.
-    quiet = tcp_jiffies32 - tp->rcv_tstamp;
     recent = quiet < icsk->icsk_rto;
 
     // A sub-MSS remainder can be waiting on the same hole. The checks
