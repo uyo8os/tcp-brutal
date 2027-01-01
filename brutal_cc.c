@@ -61,6 +61,7 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         ca->path_limit = 0;
         ca->bw_peak = 0;
         ca->phase = 0;
+        ca->probe_hold = 0;
         ca->drain_rounds = 0;
         ca->round_min = ~0U;
         ca->floor_us = base;
@@ -101,11 +102,14 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
 
     // A full forward queue can look like a path change for several RTTs.
     // Only learn extra propagation delay after pacing below the peak
-    // actually reduced delivery and the delay persisted without heavy loss.
+    // brought delivery close to the limit. Under persistent loss, require
+    // evidence that the reduced pacing rate is still sustainable.
     ca->floor_us = min(ca->floor_us, floor);
     delay = floor - ca->floor_us;
     queued = delay > max(3500U, base / 14);
-    if (queued && ca->loss_permille < 30 && limit &&
+    if (queued && limit &&
+        (ca->loss_permille < 30 ||
+         (ca->probe_hold && measured >= limit * 2 / 3 && (u64)lost * 3 <= delivered)) &&
         limit < ((u64)ca->bw_peak << 6) && measured <= limit + limit / 8)
     {
         if (++ca->drain_rounds >= 2)
@@ -118,7 +122,18 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     }
     else
         ca->drain_rounds = 0;
-    congested = lost >= 4 && ca->loss_permille >= (queued ? 45 : 100);
+    // A lossy link can still deliver at the current pace. Require
+    // queue pressure or a severe delivery deficit before cutting the peak.
+    congested = lost >= 4 && ca->loss_permille >= 45 &&
+                (queued || ((u64)lost * 3 > delivered && limit && measured < limit / 2));
+
+    // A shallow bottleneck may add only a few ms before it drops
+    // packets. Keep probing in smaller steps for two filter windows.
+    if (ca->probe_hold)
+        ca->probe_hold--;
+    if (lost >= 4 && ca->loss_permille >= 45 &&
+        delay > max(2000U, base / 40) && srtt > ca->floor_us + base / 32)
+        ca->probe_hold = 2 * BRUTAL_ROUNDS;
 
     // Remove stale pre-congestion peaks when the bottleneck really shrank.
     if (congested)
@@ -141,9 +156,9 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         target = min(target, measured) * 15 / 16;
         ca->phase = 1;
     }
-    else if (!ca->phase && !queued && ca->loss_permille < 35 && (!limit || measured >= limit / 2))
+    else if (!ca->phase && !ca->probe_hold && !queued && (!limit || measured >= limit / 2))
     {
-        // Startup ends on a delivery plateau or substantial loss.
+        // Startup ends on a delivery plateau or queue pressure.
         target += target * 3 / 2;
     }
     else
@@ -151,7 +166,14 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         // Repeat a bounded probe, drain, then cruise. Never require the
         // sender to deliver 100% of a self-imposed limit before probing.
         ca->phase = ca->phase % BRUTAL_ROUNDS + 1;
-        if (queued)
+        if (ca->probe_hold && (delay > base / 40 || srtt <= ca->floor_us + base / 16))
+        {
+            if (delay > max(2000U, base / 40))
+                target -= target / 10;
+            else if (ca->phase == BRUTAL_ROUNDS)
+                target += target / 16;
+        }
+        else if (queued)
         {
             // Drain against the measured peak, not successive low ACK
             // samples. Recheck capacity even if the reverse path stays slow.
@@ -160,7 +182,7 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
             else
                 target -= target / 6;
         }
-        else if (ca->loss_permille < 40 && srtt <= ca->floor_us + base / 12 &&
+        else if (srtt <= ca->floor_us + base / 8 &&
                  (!limit || measured >= limit * 3 / 5) && delay < base / 32)
         {
             // A low pacing ceiling biases the delivery sample downwards.
@@ -171,7 +193,7 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
             target += target / 4;
         else if (ca->phase == 1)
             target -= target / 8;
-        else if (ca->loss_permille < 30)
+        else
             target += target / 8;
     }
     ca->path_limit = clamp_t(u64, target, MIN_PACING_RATE, MAX_PACING_RATE) >> 6;
@@ -328,6 +350,10 @@ void brutal_update_rate(struct sock *sk)
         rate = brutal_guard_rate(rate, bdp, base, loss, tp->snd_wnd, tp->mss_cache,
                                  tp->snd_nxt - tp->snd_una, tp->sacked_out,
                                  (u32)(tp->tcp_mstamp - brutal->progress_us));
+    // Before the first delivery sample, pace a bounded initial flight
+    // over half an RTT instead of bursting at the whole node budget.
+    if (!brutal->bw_peak && tp->mss_cache)
+        rate = min_t(u64, rate, max_t(u64, MIN_PACING_RATE, div_u64(192ULL * tp->mss_cache * USEC_PER_SEC, max(base, 1000U))));
     if (brutal->path_limit)
         rate = min_t(u64, rate, (u64)brutal->path_limit << 6);
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
