@@ -17,10 +17,8 @@ static bool window_guard;
 module_param(window_guard, bool, 0644);
 MODULE_PARM_DESC(window_guard, "Adaptive receive-window pacing for single-flow loss recovery (experimental)");
 
-#define MIN_PKT_INFO_SAMPLES 50
 #define ACK_SCALE 1000U
 #define MIN_ACK_RATE 800U
-#define EPOCH_US (USEC_PER_SEC / 4)
 
 // An unused reserved slot is returned to the group this long after its time
 #define RESV_STALE_NS (20 * NSEC_PER_MSEC)
@@ -39,123 +37,127 @@ static u64 brutal_effective_rate(const struct brutal *brutal)
     return div_u64(rate * (96 - brutal->pressure), 100);
 }
 
-// Measure useful delivery (including SACK) over whole feedback rounds.
-// Keep the limit local: charging a slow path's rate to the group clock
-// would also stall unrelated sockets. Rates are in units of 64 bytes/s.
+// Rates are bytes/s divided by 64, so even the largest node fits in u32.
+// The group clock accounts for all wire bytes independently of this filter.
 static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
 {
     struct brutal *ca = inet_csk_ca(sk);
     const struct tcp_sock *tp = tcp_sk(sk);
     u32 now = (u32)tp->tcp_mstamp, elapsed = now - ca->path_stamp;
-    u32 base = tcp_min_rtt(tp), rtt = tp->srtt_us >> 3;
-    u32 delivered, lost, interval, delay, goal;
-    u64 sample, target, limit;
-    bool queued, congested, surge, scattered;
-    // Negative states count elevated-delay rounds, positive ones clear rounds.
-    s8 rounds = ca->path_rounds;
+    u32 base = tcp_min_rtt(tp), srtt = tp->srtt_us >> 3;
+    u32 delivered, lost, period, sample, peak, floor, delay;
+    u64 measured, target, limit = (u64)ca->path_limit << 6;
+    bool congested, queued;
 
-    if (!base || base == ~0U || !rtt)
+    if (!base || base == ~0U || !srtt || !tp->mss_cache)
         return;
-    interval = clamp_t(u32, base, 80000, 500000);
+    period = clamp_t(u32, base, 40000, 500000);
+    if (!ca->path_stamp || elapsed > max(5 * period, 3 * srtt))
+    {
+        memset(ca->bw, 0, sizeof(ca->bw));
+        ca->path_stamp = now;
+        ca->path_delivered = tp->delivered;
+        ca->path_lost = tp->lost;
+        ca->path_limit = 0;
+        ca->bw_peak = 0;
+        ca->phase = 0;
+        ca->round_min = ~0U;
+        ca->floor_us = base;
+        ca->loss_permille = 0;
+        return;
+    }
+    if (rs->rtt_us > 0)
+        ca->round_min = min_t(u32, ca->round_min, rs->rtt_us);
+    if (elapsed < period)
+        return;
+
     delivered = tp->delivered - ca->path_delivered;
     lost = tp->lost - ca->path_lost;
-    delay = rtt - min(rtt, base);
-    delay -= min(delay, (u32)ca->path_floor_ms * USEC_PER_MSEC);
-    goal = max(2000U, base / 20);
-    // A SACK train under light loss can inflate RTT without saturating
-    // the link. Require the full loss sample before acting on that case.
-    scattered = lost || ca->loss_permille || tp->sacked_out;
-    // React within a round when a large queue builds during startup.
-    surge = !scattered && !ca->path_limit && delivered >= 32 && elapsed >= interval / 3 &&
-            delay > max(8000U, base / 4);
-    if (ca->path_stamp && elapsed < interval && !surge)
-        return;
-
-    // Keep the lowest excess RTT observed across the entire drain.
-    // A single late ACK must not turn a standing queue into a baseline.
-    if (rounds >= 0)
-        ca->drain_min_ms = 255;
-    if (rs->rtt_us > 0)
-        ca->drain_min_ms = min_t(u32, ca->drain_min_ms,
-                                 ((u32)rs->rtt_us - min((u32)rs->rtt_us, base)) / USEC_PER_MSEC);
-    // A lower RTT invalidates a learned offset immediately.
-    ca->path_floor_ms = min_t(u32, ca->path_floor_ms, (rtt - min(rtt, base)) / USEC_PER_MSEC);
     ca->path_delivered = tp->delivered;
     ca->path_lost = tp->lost;
-    if (!ca->path_stamp || elapsed > max(4 * interval, 2 * rtt))
-    {
-        ca->path_stamp = now;
-        ca->path_limit = 0;
-        ca->path_floor_ms = 0;
-        ca->path_rounds = 0;
-        return;
-    }
     ca->path_stamp = now;
-    queued = rtt > base + max(4000U, base / 10);
-    // Isolated losses are not evidence of a full queue. A large train
-    // of losses can empty a shallow queue before the next RTT sample.
-    congested = lost >= 4 && (queued ? 12ULL * lost >= delivered : 3ULL * lost >= delivered);
-    limit = (u64)ca->path_limit << 6;
-    if (!limit && !congested && !surge)
-        return;
-    if (!delivered || (rs->is_app_limited && !congested))
+    floor = ca->round_min == ~0U ? srtt : ca->round_min;
+    ca->round_min = ~0U;
+    if (!delivered)
         return;
 
-    sample = mul_u64_u64_div_u64((u64)delivered * tp->mss_cache, USEC_PER_SEC, elapsed);
-    if (congested || surge)
+    ca->loss_permille = min_t(u64, ACK_SCALE - MIN_ACK_RATE,
+                              div64_u64((u64)lost * ACK_SCALE, (u64)delivered + lost));
+    measured = mul_u64_u64_div_u64((u64)delivered * tp->mss_cache, USEC_PER_SEC, elapsed);
+    // ACK compression can inflate wall-clock delivery. Use the native
+    // send/ACK interval as a cross-check, never a low single-ACK ceiling.
+    if (rs->delivered > 0 && rs->interval_us > 0)
     {
-        ca->path_rounds = 0;
-        target = sample - sample / 32;
-        if (limit)
-            target = clamp_t(u64, target, limit / 2, limit);
+        u64 native = mul_u64_u64_div_u64((u64)rs->delivered * tp->mss_cache,
+                                         USEC_PER_SEC, rs->interval_us);
+        if (native)
+            measured = clamp_t(u64, measured, native * 3 / 4, native + native / 5);
     }
-    else if (delay > goal)
+    measured = clamp_t(u64, measured, MIN_PACING_RATE, MAX_PACING_RATE);
+    sample = measured >> 6;
+    if (rs->is_app_limited && sample <= ca->bw_peak)
+        return;
+
+    // Low RTT samples reset the baseline immediately. A persistent path
+    // change raises it slowly only in the absence of heavy loss.
+    if (floor <= ca->floor_us)
+        ca->floor_us = floor;
+    else if (ca->loss_permille < 30 && floor > ca->floor_us + base / 14)
+        ca->floor_us += (floor - ca->floor_us) / 4;
+    delay = floor - min(floor, ca->floor_us);
+    queued = delay > max(3500U, base / 14);
+    congested = lost >= 4 && ca->loss_permille >= (queued ? 45 : 100);
+
+    // Remove stale pre-congestion peaks when the bottleneck really shrank.
+    if (congested)
     {
-        // Only drain on sustained delay. Follow the delivered rate
-        // near the queue target instead of repeatedly cutting a low cap.
-        rounds = min_t(s8, rounds, 0);
-        if (rounds > -8)
-            rounds--;
-        ca->path_rounds = rounds;
-        // Persistent propagation or reverse-path delay survives a drain.
-        // Rebase only after several rounds of backed-off pacing when
-        // actual delivery still tracks the cap. Leave TCP's min RTT alone.
-        if (rounds <= -6 && ca->drain_min_ms != 255 &&
-            ca->drain_min_ms > ca->path_floor_ms + 2 * goal / USEC_PER_MSEC &&
-            sample >= limit - limit / 4 && 32ULL * lost <= delivered)
-        {
-            ca->path_floor_ms = ca->drain_min_ms;
-            ca->path_rounds = 0;
-            target = limit + max(limit / 8, (u64)MIN_PACING_RATE);
-        }
-        else if (rounds == -8 && sample >= limit - limit / 8)
-            target = limit + max(div_u64(limit, 24), (u64)MIN_PACING_RATE);
-        else
-        {
-            target = delay > 2 * goal ? sample - sample / 16 : sample;
-            target = clamp_t(u64, target, limit - limit / 8, limit + limit / 16);
-        }
+        for (int i = 0; i < BRUTAL_ROUNDS; i++)
+            ca->bw[i] = min(ca->bw[i], sample);
+    }
+    peak = sample;
+    for (int i = BRUTAL_ROUNDS - 1; i > 0; i--)
+    {
+        ca->bw[i] = ca->bw[i - 1];
+        peak = max(peak, ca->bw[i]);
+    }
+    ca->bw[0] = sample;
+    ca->bw_peak = peak;
+    target = (u64)peak << 6;
+
+    if (congested)
+    {
+        target = min(target, measured) * 15 / 16;
+        ca->phase = 1;
+    }
+    else if (!ca->phase && !queued && ca->loss_permille < 35 && (!limit || measured >= limit / 2))
+    {
+        // Startup ends on a delivery plateau or substantial loss.
+        target *= 2;
     }
     else
     {
-        // Small increases while the last drain propagates back. A real
-        // capacity increase keeps the RTT low for multiple rounds.
-        rounds = max_t(s8, rounds, 0);
-        if (rounds < 6)
-            rounds++;
-        ca->path_rounds = rounds;
-        target = limit + max(div_u64(limit, rounds < 6 ? 20 : (ca->path_floor_ms ? 6 : 2)), (u64)MIN_PACING_RATE);
-    }
-    target = clamp_t(u64, target, MIN_PACING_RATE, MAX_PACING_RATE);
-    ca->path_limit = target >= brutal_effective_rate(ca) ? 0 : target >> 6;
-}
+        // Repeat a bounded probe, drain, then cruise. Never require the
+        // sender to deliver 100% of a self-imposed limit before probing.
+        ca->phase = ca->phase % 6 + 1;
+        if (ca->phase == 6)
+            target += target / 3;
+        else if (ca->phase == 1)
+            target -= target / 8;
+        else if (!queued && ca->loss_permille < 30)
+            target += target / 6;
+        else if (queued && ca->loss_permille >= 30)
+            target = min(target, measured + measured / 8);
+        else
+            target -= target / 32;
 
-static void advance_slots(struct brutal *brutal, u32 epoch)
-{
-    // Keep v2's four buckets. Clear skipped epochs even after an idle period.
-    for (u32 i = 0; i < min_t(u32, epoch - brutal->epoch, PKT_INFO_SLOTS); i++)
-        brutal->slots[(epoch - i) % PKT_INFO_SLOTS] = (struct brutal_pkt_info){0};
-    brutal->epoch = epoch;
+        // Once a transient shaper releases, a low pacing limit also
+        // depresses delivery samples. Grow from the last accepted limit
+        // while the path keeps up, bounded by the observed peak.
+        if (!queued && ca->loss_permille < 12 && limit && measured >= limit * 4 / 5 &&
+            ca->phase != 1)
+            target = max(target, min(limit + limit / 4, ((u64)peak << 6) * 3 / 2));
+    }
+    ca->path_limit = clamp_t(u64, target, MIN_PACING_RATE, MAX_PACING_RATE) >> 6;
 }
 
 // Scale the recovery reserve with the actual sequence space occupied.
@@ -199,38 +201,10 @@ void brutal_update_rate(struct sock *sk)
     struct brutal *brutal = inet_csk_ca(sk);
 
     u32 base = tcp_min_rtt(tp), rtt = max_t(u32, tp->srtt_us >> 3, 1000);
-    u32 epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
-    u32 acked = 0, losses = 0, recent = 0, recent_loss = 0;
-    u32 loss = 0;
+    u32 loss = brutal->loss_permille;
     u64 rate, bdp, cwnd;
     u32 cwnd_gain;
 
-    advance_slots(brutal, epoch);
-    for (int i = 0; i < PKT_INFO_SLOTS; i++)
-    {
-        const struct brutal_pkt_info *slot = &brutal->slots[i];
-        u32 age = (epoch - i) % PKT_INFO_SLOTS;
-
-        acked += slot->acked;
-        losses += slot->losses;
-        if (age < 2)
-        {
-            recent += slot->acked + slot->losses;
-            recent_loss += slot->losses;
-        }
-    }
-    if (acked + losses >= MIN_PKT_INFO_SAMPLES)
-    {
-        loss = div_u64((u64)losses * ACK_SCALE, acked + losses);
-        if (recent >= 32)
-        {
-            u32 fast = div_u64((u64)recent_loss * ACK_SCALE, recent);
-
-            // Respond to bursts quickly without exceeding the v2 1.25x ceiling.
-            if (fast > loss)
-                loss = (loss + 3 * fast) / 4;
-        }
-    }
     // Do not treat a late ACK as extra available bandwidth. Scale the
     // queue response by baseline RTT and cap it for route changes.
     if (base == ~0U || !base)
@@ -248,6 +222,13 @@ void brutal_update_rate(struct sock *sk)
     // Packets in flight over one RTT at this rate, times the gain. Done in u64
     // with a microsecond RTT (floored at 1 ms) so short RTTs keep precision
     bdp = mul_u64_u64_div_u64(rate, max_t(u32, base, USEC_PER_MSEC), USEC_PER_SEC);
+    if (brutal->bw_peak)
+    {
+        u64 path = (u64)brutal->bw_peak << 6;
+        u64 model = mul_u64_u64_div_u64(path, max(base, brutal->floor_us), USEC_PER_SEC);
+
+        bdp = min(bdp, max(model, 32ULL * tp->mss_cache));
+    }
     cwnd = div_u64(bdp * cwnd_gain, 10 * tp->mss_cache);
 
     // Keep recovery moving when several adjacent segments were lost.
@@ -263,9 +244,7 @@ void brutal_update_rate(struct sock *sk)
         cwnd += extra;
     }
 
-    // In a group, cwnd and sk_pacing_rate are sized for the full group rate so
-    // that a member can take all of it at any moment; the group clock decides
-    // the actual share.
+    // The path BDP bounds a socket independently of group reservations.
     tp->snd_cwnd = clamp_t(u64, cwnd, MIN_CWND, min_t(u32, tp->snd_cwnd_clamp, INT_MAX));
 
     // Socket pacing and the group clock otherwise both wait for the
@@ -592,8 +571,6 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     struct tcp_sock *tp = tcp_sk(sk);
     struct brutal *brutal = inet_csk_ca(sk);
 
-    u32 epoch, slot;
-
     // Cumulative progress can occur even on an invalid delivery-rate
     // sample. One leading hole is eligible at most once before it advances.
     if (tp->snd_una != brutal->last_una || !brutal->progress_us)
@@ -612,13 +589,6 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
         brutal->burst = 0;
     else
         brutal->burst -= rs->acked_sacked;
-
-    epoch = div_u64(tp->tcp_mstamp, EPOCH_US);
-    slot = epoch % PKT_INFO_SLOTS;
-
-    advance_slots(brutal, epoch);
-    brutal->slots[slot].acked += rs->acked_sacked;
-    brutal->slots[slot].losses += rs->losses;
 
     brutal_path_update(sk, rs);
     brutal_update_rate(sk);

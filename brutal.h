@@ -27,13 +27,7 @@
 #define MAX_CWND_GAIN 80
 #define MIN_CWND 4
 
-#define PKT_INFO_SLOTS 4
-
-struct brutal_pkt_info
-{
-    u32 acked;
-    u32 losses;
-};
+#define BRUTAL_ROUNDS 6
 
 // Sockets sharing one total rate.
 // Before each transmit, a member reserves the next burst on the group's
@@ -62,9 +56,9 @@ struct brutal
     u64 rate;
     u32 resv_bytes; // burst estimate is u32
     u8 cwnd_gain;
-    u8 path_floor_ms;
+    u8 phase;
     u8 loss_permille; // capped at 200
-    u8 drain_min_ms;
+
     struct brutal_group *group; // NULL = per-socket rate (v1 behavior)
 
     u64 resv_start_ns;
@@ -73,12 +67,13 @@ struct brutal
     u8 pressure; // percentage of reduction from configured rate
     u8 burst;    // capped at 128 segments
     u8 tail_flags;
-    s8 path_rounds;
-    u32 epoch;
+
+    u32 round_min;
     u32 last_una;
     u32 progress_us;
     u32 path_stamp, path_delivered, path_lost, path_limit;
-    struct brutal_pkt_info slots[PKT_INFO_SLOTS];
+    u32 bw[BRUTAL_ROUNDS];
+    u32 bw_peak, floor_us;
 };
 
 #define BRUTAL_TAIL_APP 1
