@@ -60,20 +60,22 @@ struct brutal_group
 struct brutal
 {
     u64 rate;
-    u32 cwnd_gain;
-    u32 ack_rate;               // delivery estimate in parts per thousand
+    u32 resv_bytes; // burst estimate is u32
+    u16 cwnd_gain;
+    u16 ack_rate;               // delivery estimate in parts per thousand
     struct brutal_group *group; // NULL = per-socket rate (v1 behavior)
 
     u64 resv_start_ns;
-    u64 resv_bytes;      // 0: no outstanding reservation
     u64 resv_bytes_sent; // tp->bytes_sent when reserved
 
     u8 pressure; // percentage of reduction from configured rate
     u8 burst;    // capped at 128 segments
     u8 tail_flags;
+    u8 path_rounds;
     u32 epoch;
     u32 last_una;
     u32 progress_us;
+    u32 path_stamp, path_delivered, path_lost, path_limit;
     struct brutal_pkt_info slots[PKT_INFO_SLOTS];
 };
 

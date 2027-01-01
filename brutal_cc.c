@@ -39,6 +39,80 @@ static u64 brutal_effective_rate(const struct brutal *brutal)
     return div_u64(rate * (96 - brutal->pressure), 100);
 }
 
+// Measure useful delivery (including SACK) over whole feedback rounds.
+// Keep the limit local: charging a slow path's rate to the group clock
+// would also stall unrelated sockets. Rates are in units of 64 bytes/s.
+static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
+{
+    struct brutal *ca = inet_csk_ca(sk);
+    const struct tcp_sock *tp = tcp_sk(sk);
+    u32 now = (u32)tp->tcp_mstamp, elapsed = now - ca->path_stamp;
+    u32 base = tcp_min_rtt(tp), rtt = tp->srtt_us >> 3;
+    u32 delivered, lost, interval;
+    u64 sample, target, limit;
+    bool queued, congested, surge;
+
+    if (!base || base == ~0U || !rtt)
+        return;
+    interval = clamp_t(u32, base, 80000, 500000);
+    delivered = tp->delivered - ca->path_delivered;
+    lost = tp->lost - ca->path_lost;
+    // React within a round when a large queue builds during startup.
+    surge = !ca->path_limit && delivered >= 32 && elapsed >= interval / 3 &&
+            rtt > base + max(8000U, base * 2 / 5);
+    if (ca->path_stamp && elapsed < interval && !surge)
+        return;
+
+    ca->path_delivered = tp->delivered;
+    ca->path_lost = tp->lost;
+    if (!ca->path_stamp || elapsed > max(4 * interval, 2 * rtt))
+    {
+        ca->path_stamp = now;
+        ca->path_limit = 0;
+        return;
+    }
+    ca->path_stamp = now;
+    queued = rtt > base + max(4000U, base / 10);
+    // Isolated losses are not evidence of a full queue. A large train
+    // of losses can empty a shallow queue before the next RTT sample.
+    congested = lost >= 4 && (queued ? 12ULL * lost >= delivered : 3ULL * lost >= delivered);
+    limit = (u64)ca->path_limit << 6;
+    if (!limit && !congested && !surge)
+        return;
+    if (!delivered || (rs->is_app_limited && !congested))
+        return;
+
+    sample = mul_u64_u64_div_u64((u64)delivered * tp->mss_cache, USEC_PER_SEC, elapsed);
+    if (congested || surge)
+    {
+        ca->path_rounds = 0;
+        target = sample - sample / 32;
+        if (limit)
+            target = clamp_t(u64, target, limit / 2, limit);
+    }
+    else if (queued)
+    {
+        // Keep probing even after a change in the propagation delay.
+        if (++ca->path_rounds >= 8)
+        {
+            target = limit + limit / 8;
+            ca->path_rounds = 0;
+        }
+        else if (rtt > base + max(6000U, base / 5))
+            target = max(limit - limit / 8, min(limit, sample - sample / 32));
+        else
+            target = limit;
+    }
+    else
+    {
+        // Reopen on fresh ACKs, even if the previous ceiling was tiny.
+        ca->path_rounds = 0;
+        target = limit + max(div_u64(limit, rtt > base + max(2000U, base / 20) ? 12 : 3), (u64)MIN_PACING_RATE);
+    }
+    target = clamp_t(u64, target, MIN_PACING_RATE, MAX_PACING_RATE);
+    ca->path_limit = target >= brutal_effective_rate(ca) ? 0 : target >> 6;
+}
+
 static void advance_slots(struct brutal *brutal, u32 epoch)
 {
     // Keep v2's four buckets. Clear skipped epochs even after an idle period.
@@ -221,6 +295,8 @@ void brutal_update_rate(struct sock *sk)
         rate = brutal_guard_rate(rate, bdp, base, loss, tp->snd_wnd, tp->mss_cache,
                                  tp->snd_nxt - tp->snd_una, tp->sacked_out,
                                  (u32)(tp->tcp_mstamp - brutal->progress_us));
+    if (brutal->path_limit)
+        rate = min_t(u64, rate, (u64)brutal->path_limit << 6);
     WRITE_ONCE(sk->sk_pacing_rate, min_t(u64, rate, READ_ONCE(sk->sk_max_pacing_rate)));
 }
 
@@ -508,6 +584,7 @@ static void brutal_main(struct sock *sk, const struct rate_sample *rs)
     brutal->slots[slot].acked += rs->acked_sacked;
     brutal->slots[slot].losses += rs->losses;
 
+    brutal_path_update(sk, rs);
     brutal_update_rate(sk);
 }
 
