@@ -57,6 +57,7 @@ struct brutal
     u32 resv_bytes; // burst estimate is u32
     u8 cwnd_gain;
     u8 phase;
+    u8 drain_rounds;
     u8 loss_permille; // capped at 200
 
     struct brutal_group *group; // NULL = per-socket rate (v1 behavior)

@@ -61,6 +61,7 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         ca->path_limit = 0;
         ca->bw_peak = 0;
         ca->phase = 0;
+        ca->drain_rounds = 0;
         ca->round_min = ~0U;
         ca->floor_us = base;
         ca->loss_permille = 0;
@@ -98,14 +99,25 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     if (rs->is_app_limited && sample <= ca->bw_peak)
         return;
 
-    // Low RTT samples reset the baseline immediately. A persistent path
-    // change raises it slowly only in the absence of heavy loss.
-    if (floor <= ca->floor_us)
-        ca->floor_us = floor;
-    else if (ca->loss_permille < 30 && floor > ca->floor_us + base / 14)
-        ca->floor_us += (floor - ca->floor_us) / 4;
-    delay = floor - min(floor, ca->floor_us);
+    // A full forward queue can look like a path change for several RTTs.
+    // Only learn extra propagation delay after pacing below the peak
+    // actually reduced delivery and the delay persisted without heavy loss.
+    ca->floor_us = min(ca->floor_us, floor);
+    delay = floor - ca->floor_us;
     queued = delay > max(3500U, base / 14);
+    if (queued && ca->loss_permille < 30 && limit &&
+        limit < ((u64)ca->bw_peak << 6) && measured <= limit + limit / 8)
+    {
+        if (++ca->drain_rounds >= 2)
+        {
+            ca->floor_us = floor;
+            ca->drain_rounds = 0;
+            queued = false;
+            delay = 0;
+        }
+    }
+    else
+        ca->drain_rounds = 0;
     congested = lost >= 4 && ca->loss_permille >= (queued ? 45 : 100);
 
     // Remove stale pre-congestion peaks when the bottleneck really shrank.
@@ -132,30 +144,35 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     else if (!ca->phase && !queued && ca->loss_permille < 35 && (!limit || measured >= limit / 2))
     {
         // Startup ends on a delivery plateau or substantial loss.
-        target *= 2;
+        target += target * 3 / 2;
     }
     else
     {
         // Repeat a bounded probe, drain, then cruise. Never require the
         // sender to deliver 100% of a self-imposed limit before probing.
-        ca->phase = ca->phase % 6 + 1;
-        if (ca->phase == 6)
-            target += target / 3;
+        ca->phase = ca->phase % BRUTAL_ROUNDS + 1;
+        if (queued)
+        {
+            // Drain against the measured peak, not successive low ACK
+            // samples. Recheck capacity even if the reverse path stays slow.
+            if (ca->phase == BRUTAL_ROUNDS)
+                target += target / 4;
+            else
+                target -= target / 6;
+        }
+        else if (ca->loss_permille < 40 && srtt <= ca->floor_us + base / 12 &&
+                 (!limit || measured >= limit * 3 / 5) && delay < base / 32)
+        {
+            // A low pacing ceiling biases the delivery sample downwards.
+            // Re-enter fast probing when the path can sustain the last rate.
+            target = max(target + target / 2, min(limit + limit / 2, target * 2));
+        }
+        else if (ca->phase == BRUTAL_ROUNDS)
+            target += target / 4;
         else if (ca->phase == 1)
             target -= target / 8;
-        else if (!queued && ca->loss_permille < 30)
-            target += target / 6;
-        else if (queued && ca->loss_permille >= 30)
-            target = min(target, measured + measured / 8);
-        else
-            target -= target / 32;
-
-        // Once a transient shaper releases, a low pacing limit also
-        // depresses delivery samples. Grow from the last accepted limit
-        // while the path keeps up, bounded by the observed peak.
-        if (!queued && ca->loss_permille < 12 && limit && measured >= limit * 4 / 5 &&
-            ca->phase != 1)
-            target = max(target, min(limit + limit / 4, ((u64)peak << 6) * 3 / 2));
+        else if (ca->loss_permille < 30)
+            target += target / 8;
     }
     ca->path_limit = clamp_t(u64, target, MIN_PACING_RATE, MAX_PACING_RATE) >> 6;
 }
@@ -227,7 +244,7 @@ void brutal_update_rate(struct sock *sk)
         u64 path = (u64)brutal->bw_peak << 6;
         u64 model = mul_u64_u64_div_u64(path, max(base, brutal->floor_us), USEC_PER_SEC);
 
-        bdp = min(bdp, max(model, 32ULL * tp->mss_cache));
+        bdp = min(bdp, max(model, 96ULL * tp->mss_cache));
     }
     cwnd = div_u64(bdp * cwnd_gain, 10 * tp->mss_cache);
 
