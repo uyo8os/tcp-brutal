@@ -71,7 +71,7 @@ struct brutal
     u8 pressure; // percentage of reduction from configured rate
     u8 burst;    // capped at 128 segments
     u8 tail_flags;
-    u8 path_rounds;
+    s8 path_rounds;
     u32 epoch;
     u32 last_una;
     u32 progress_us;

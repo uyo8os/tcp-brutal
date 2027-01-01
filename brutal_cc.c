@@ -48,18 +48,25 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     const struct tcp_sock *tp = tcp_sk(sk);
     u32 now = (u32)tp->tcp_mstamp, elapsed = now - ca->path_stamp;
     u32 base = tcp_min_rtt(tp), rtt = tp->srtt_us >> 3;
-    u32 delivered, lost, interval;
+    u32 delivered, lost, interval, delay, goal;
     u64 sample, target, limit;
-    bool queued, congested, surge;
+    bool queued, congested, surge, scattered;
+    // Negative states count elevated-delay rounds, positive ones clear rounds.
+    s8 rounds = ca->path_rounds;
 
     if (!base || base == ~0U || !rtt)
         return;
     interval = clamp_t(u32, base, 80000, 500000);
     delivered = tp->delivered - ca->path_delivered;
     lost = tp->lost - ca->path_lost;
+    delay = rtt - min(rtt, base);
+    goal = max(2000U, base / 20);
+    // A SACK train under light loss can inflate RTT without saturating
+    // the link. Require the full loss sample before acting on that case.
+    scattered = lost || ca->ack_rate < ACK_SCALE || tp->sacked_out;
     // React within a round when a large queue builds during startup.
-    surge = !ca->path_limit && delivered >= 32 && elapsed >= interval / 3 &&
-            rtt > base + max(8000U, base * 2 / 5);
+    surge = !scattered && !ca->path_limit && delivered >= 32 && elapsed >= interval / 3 &&
+            delay > max(8000U, base / 4);
     if (ca->path_stamp && elapsed < interval && !surge)
         return;
 
@@ -69,6 +76,7 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     {
         ca->path_stamp = now;
         ca->path_limit = 0;
+        ca->path_rounds = 0;
         return;
     }
     ca->path_stamp = now;
@@ -90,24 +98,33 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         if (limit)
             target = clamp_t(u64, target, limit / 2, limit);
     }
-    else if (queued)
+    else if (delay > goal)
     {
-        // Keep probing even after a change in the propagation delay.
-        if (++ca->path_rounds >= 8)
-        {
-            target = limit + limit / 8;
-            ca->path_rounds = 0;
-        }
-        else if (rtt > base + max(6000U, base / 5))
-            target = max(limit - limit / 8, min(limit, sample - sample / 32));
+        // Only drain on sustained delay. Follow the delivered rate
+        // near the queue target instead of repeatedly cutting a low cap.
+        rounds = min_t(s8, rounds, 0);
+        if (rounds > -8)
+            rounds--;
+        ca->path_rounds = rounds;
+        // A route change may leave the old minimum RTT unreachable.
+        // Stop compounding reductions and probe until loss or a drain.
+        if (rounds == -8 && sample >= limit - limit / 32)
+            target = limit + max(div_u64(limit, 24), (u64)MIN_PACING_RATE);
         else
-            target = limit;
+        {
+            target = delay > 2 * goal ? sample - sample / 16 : sample;
+            target = clamp_t(u64, target, limit - limit / 8, limit + limit / 16);
+        }
     }
     else
     {
-        // Reopen on fresh ACKs, even if the previous ceiling was tiny.
-        ca->path_rounds = 0;
-        target = limit + max(div_u64(limit, rtt > base + max(2000U, base / 20) ? 12 : 3), (u64)MIN_PACING_RATE);
+        // Small increases while the last drain propagates back. A real
+        // capacity increase keeps the RTT low for multiple rounds.
+        rounds = max_t(s8, rounds, 0);
+        if (rounds < 6)
+            rounds++;
+        ca->path_rounds = rounds;
+        target = limit + max(div_u64(limit, rounds < 6 ? 20 : 2), (u64)MIN_PACING_RATE);
     }
     target = clamp_t(u64, target, MIN_PACING_RATE, MAX_PACING_RATE);
     ca->path_limit = target >= brutal_effective_rate(ca) ? 0 : target >> 6;
