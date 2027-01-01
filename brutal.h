@@ -61,8 +61,10 @@ struct brutal
 {
     u64 rate;
     u32 resv_bytes; // burst estimate is u32
-    u16 cwnd_gain;
-    u16 ack_rate;               // delivery estimate in parts per thousand
+    u8 cwnd_gain;
+    u8 path_floor_ms;
+    u8 loss_permille; // capped at 200
+    u8 drain_min_ms;
     struct brutal_group *group; // NULL = per-socket rate (v1 behavior)
 
     u64 resv_start_ns;

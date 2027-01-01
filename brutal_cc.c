@@ -34,8 +34,8 @@ static u64 brutal_effective_rate(const struct brutal *brutal)
 
     // A node budget is shared by data and retransmits. Keep framing
     // headroom and drain queues without double-counting lost packets.
-    if (!brutal->pressure && brutal->ack_rate < ACK_SCALE)
-        return div_u64(rate * (960 + min_t(u32, ACK_SCALE - brutal->ack_rate, 20)), ACK_SCALE);
+    if (!brutal->pressure && brutal->loss_permille)
+        return div_u64(rate * (960 + min_t(u32, brutal->loss_permille, 20)), ACK_SCALE);
     return div_u64(rate * (96 - brutal->pressure), 100);
 }
 
@@ -60,22 +60,33 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     delivered = tp->delivered - ca->path_delivered;
     lost = tp->lost - ca->path_lost;
     delay = rtt - min(rtt, base);
+    delay -= min(delay, (u32)ca->path_floor_ms * USEC_PER_MSEC);
     goal = max(2000U, base / 20);
     // A SACK train under light loss can inflate RTT without saturating
     // the link. Require the full loss sample before acting on that case.
-    scattered = lost || ca->ack_rate < ACK_SCALE || tp->sacked_out;
+    scattered = lost || ca->loss_permille || tp->sacked_out;
     // React within a round when a large queue builds during startup.
     surge = !scattered && !ca->path_limit && delivered >= 32 && elapsed >= interval / 3 &&
             delay > max(8000U, base / 4);
     if (ca->path_stamp && elapsed < interval && !surge)
         return;
 
+    // Keep the lowest excess RTT observed across the entire drain.
+    // A single late ACK must not turn a standing queue into a baseline.
+    if (rounds >= 0)
+        ca->drain_min_ms = 255;
+    if (rs->rtt_us > 0)
+        ca->drain_min_ms = min_t(u32, ca->drain_min_ms,
+                                 ((u32)rs->rtt_us - min((u32)rs->rtt_us, base)) / USEC_PER_MSEC);
+    // A lower RTT invalidates a learned offset immediately.
+    ca->path_floor_ms = min_t(u32, ca->path_floor_ms, (rtt - min(rtt, base)) / USEC_PER_MSEC);
     ca->path_delivered = tp->delivered;
     ca->path_lost = tp->lost;
     if (!ca->path_stamp || elapsed > max(4 * interval, 2 * rtt))
     {
         ca->path_stamp = now;
         ca->path_limit = 0;
+        ca->path_floor_ms = 0;
         ca->path_rounds = 0;
         return;
     }
@@ -106,9 +117,18 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         if (rounds > -8)
             rounds--;
         ca->path_rounds = rounds;
-        // A route change may leave the old minimum RTT unreachable.
-        // Stop compounding reductions and probe until loss or a drain.
-        if (rounds == -8 && sample >= limit - limit / 32)
+        // Persistent propagation or reverse-path delay survives a drain.
+        // Rebase only after several rounds of backed-off pacing when
+        // actual delivery still tracks the cap. Leave TCP's min RTT alone.
+        if (rounds <= -6 && ca->drain_min_ms != 255 &&
+            ca->drain_min_ms > ca->path_floor_ms + 2 * goal / USEC_PER_MSEC &&
+            sample >= limit - limit / 4 && 32ULL * lost <= delivered)
+        {
+            ca->path_floor_ms = ca->drain_min_ms;
+            ca->path_rounds = 0;
+            target = limit + max(limit / 8, (u64)MIN_PACING_RATE);
+        }
+        else if (rounds == -8 && sample >= limit - limit / 8)
             target = limit + max(div_u64(limit, 24), (u64)MIN_PACING_RATE);
         else
         {
@@ -124,7 +144,7 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         if (rounds < 6)
             rounds++;
         ca->path_rounds = rounds;
-        target = limit + max(div_u64(limit, rounds < 6 ? 20 : 2), (u64)MIN_PACING_RATE);
+        target = limit + max(div_u64(limit, rounds < 6 ? 20 : (ca->path_floor_ms ? 6 : 2)), (u64)MIN_PACING_RATE);
     }
     target = clamp_t(u64, target, MIN_PACING_RATE, MAX_PACING_RATE);
     ca->path_limit = target >= brutal_effective_rate(ca) ? 0 : target >> 6;
@@ -221,7 +241,7 @@ void brutal_update_rate(struct sock *sk)
         brutal->pressure = 0;
 
     // Under light loss, reclaim at most two percentage points of headroom.
-    brutal->ack_rate = ACK_SCALE - min(loss, ACK_SCALE - MIN_ACK_RATE);
+    brutal->loss_permille = min(loss, ACK_SCALE - MIN_ACK_RATE);
     rate = brutal_effective_rate(brutal);
     cwnd_gain = brutal->group ? READ_ONCE(brutal->group->cwnd_gain) : brutal->cwnd_gain;
 
@@ -437,7 +457,6 @@ static void brutal_init(struct sock *sk)
     memset(brutal, 0, sizeof(*brutal));
     brutal->rate = INIT_PACING_RATE;
     brutal->cwnd_gain = INIT_CWND_GAIN;
-    brutal->ack_rate = ACK_SCALE;
 
     brutal_apply_rule(sk, brutal);
     if (brutal->group)
