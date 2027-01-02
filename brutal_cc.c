@@ -47,10 +47,15 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     u32 base = tcp_min_rtt(tp), srtt = tp->srtt_us >> 3;
     u32 delivered, lost, period, sample, peak, floor, delay;
     u64 measured, target, limit = (u64)ca->path_limit << 6;
-    bool congested, queued;
+    bool congested, queued, excursion;
 
     if (!base || base == ~0U || !srtt || !tp->mss_cache)
         return;
+    // The kernel minimum outlives short RTT excursions. Keep the
+    // observation interval aligned with the established path.
+    excursion = !ca->floor_raised && base < ca->floor_us - ca->floor_us / 8;
+    if (excursion)
+        base = ca->floor_us;
     period = clamp_t(u32, base, 40000, 500000);
     if (!ca->path_stamp || elapsed > max(5 * period, 3 * srtt))
     {
@@ -63,8 +68,10 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         ca->phase = 0;
         ca->probe_hold = 0;
         ca->drain_rounds = 0;
+        ca->low_rounds = 0;
         ca->round_min = ~0U;
-        ca->floor_us = base;
+        ca->floor_raised = 0;
+        ca->floor_us = tcp_min_rtt(tp);
         ca->loss_permille = 0;
         return;
     }
@@ -104,8 +111,32 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
     // Only learn extra propagation delay after pacing below the peak
     // brought delivery close to the limit. Under persistent loss, require
     // evidence that the reduced pacing rate is still sustainable.
-    ca->floor_us = min(ca->floor_us, floor);
-    delay = floor - ca->floor_us;
+    // Do not promote a short RTT dip to the queue baseline. Accept a
+    // persistent improvement after two windows, or a small shift back
+    // towards the previous floor on the first sample after the dip.
+    // A higher floor learned during drain is not evidence of a dip.
+    // Forget it immediately once packets see the original path again.
+    if (ca->floor_raised && floor <= base + base / 16)
+    {
+        ca->floor_us = min(ca->floor_us, floor);
+        ca->floor_raised = 0;
+    }
+    if (!ca->floor_raised && floor < ca->floor_us - ca->floor_us / 8)
+    {
+        if (++ca->low_rounds >= 2 * BRUTAL_ROUNDS)
+        {
+            ca->floor_us = floor;
+            ca->low_rounds = 0;
+        }
+    }
+    else
+    {
+        if (ca->low_rounds && floor > ca->floor_us && floor - ca->floor_us <= base / 14)
+            ca->floor_us = floor;
+        ca->low_rounds = 0;
+        ca->floor_us = min(ca->floor_us, floor);
+    }
+    delay = floor - min(floor, ca->floor_us);
     queued = delay > max(3500U, base / 14);
     if (queued && limit &&
         (ca->loss_permille < 30 ||
@@ -116,6 +147,7 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         {
             ca->floor_us = floor;
             ca->drain_rounds = 0;
+            ca->floor_raised = 1;
             queued = false;
             delay = 0;
         }
@@ -135,8 +167,9 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
         delay > max(2000U, base / 40) && srtt > ca->floor_us + base / 32)
         ca->probe_hold = 2 * BRUTAL_ROUNDS;
 
-    // Remove stale pre-congestion peaks when the bottleneck really shrank.
-    if (congested)
+    // Keep the delivery peak through a moderate delay rebound, but
+    // retain immediate backoff for large queues and severe loss.
+    if (congested && (!excursion || (u64)lost * 3 > delivered || delay > base / 8))
     {
         for (int i = 0; i < BRUTAL_ROUNDS; i++)
             ca->bw[i] = min(ca->bw[i], sample);
@@ -153,7 +186,9 @@ static void brutal_path_update(struct sock *sk, const struct rate_sample *rs)
 
     if (congested)
     {
-        target = min(target, measured) * 15 / 16;
+        target = measured * 15 / 16;
+        if (excursion && limit && (u64)lost * 3 <= delivered && delay <= base / 8)
+            target = max(target, min(limit, (u64)peak << 6) * 3 / 4);
         ca->phase = 1;
     }
     else if (!ca->phase && !ca->probe_hold && !queued && (!limit || measured >= limit / 2))
